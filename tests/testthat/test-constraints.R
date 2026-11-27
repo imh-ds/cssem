@@ -35,8 +35,11 @@ test_that("constrained fits report no errors-in-variables corrected estimates", 
   expect_equal(corrected$naive_estimate, unname(constrained), tolerance = 1e-10)
   expect_equal(corrected$naive_estimate[corrected$predictor == "A"], 0, tolerance = 1e-10)
   for (column in c("corrected_estimate", "corrected_ci_low", "corrected_ci_high",
-      "latent_standardized_estimate", "latent_standardized_ci_low", "latent_standardized_ci_high"))
+      "corrected_se", "corrected_p",
+      "latent_standardized_estimate", "latent_standardized_ci_low", "latent_standardized_ci_high")) {
+    expect_true(column %in% names(corrected), info = column)
     expect_true(all(is.na(corrected[[column]])), info = column)
+  }
   expect_false(any(corrected$eiv_applicable))
   expect_match(corrected$eiv_diagnostic, "disabled for constrained")
 
@@ -51,6 +54,10 @@ test_that("constrained fits report no errors-in-variables corrected estimates", 
   expect_equal(table$estimate, unname(constrained), tolerance = 1e-10)
   expect_equal(table$estimate_basis, rep("naive", 2L))
   expect_true(all(is.na(table$corrected_estimate)))
+  for (column in c("se", "p_value")) {
+    expect_true(column %in% names(table), info = column)
+    expect_true(all(is.na(table[[column]])), info = column)
+  }
   expect_match(table$availability_reason, "disabled for constrained")
 })
 

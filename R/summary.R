@@ -9,7 +9,7 @@
   "parameter_id", "construct", "parameter", "item", "outcome", "predictor", "component", "path",
   "shape", "status",
   "estimate", "naive_estimate", "corrected_estimate", "estimate_basis", "basis",
-  "units", "se", "ci_low", "ci_high", "uncertainty_method", "n", "available",
+  "units", "se", "ci_low", "ci_high", "p_value", "uncertainty_method", "n", "available",
   "availability_reason"
 )
 
@@ -97,7 +97,7 @@
                               path = NA_character_, outcome = NA_character_, predictor = NA_character_,
                               naive_estimate = NA_real_, corrected_estimate = NA_real_,
                               reason = NULL, units = "locked-score effect units", se = NA_real_,
-                              uncertainty_method = NULL) {
+                              uncertainty_method = NULL, p_value = NA_real_) {
   available <- is.finite(estimate)
   if (is.null(reason)) reason <- if (available) "" else "No scalar estimate is available for this result."
   uncertainty <- if (!is.null(uncertainty_method)) uncertainty_method else
@@ -107,7 +107,7 @@
     outcome = outcome, predictor = predictor, component = component, path = path,
     estimate = estimate, naive_estimate = naive_estimate, corrected_estimate = corrected_estimate,
     estimate_basis = basis, basis = basis, units = units, se = se,
-    ci_low = ci_low, ci_high = ci_high, uncertainty_method = uncertainty,
+    ci_low = ci_low, ci_high = ci_high, p_value = p_value, uncertainty_method = uncertainty,
     n = as.integer(n), available = available, availability_reason = reason
   )
 }
@@ -118,7 +118,10 @@
 #' table always includes the estimate basis, units, sample size, uncertainty
 #' method, and an explicit reason when a scalar estimate or uncertainty is not
 #' available. Categorical structural coefficients include likelihood-based
-#' standard errors and Wald intervals in family-appropriate units. Use
+#' standard errors and Wald intervals in family-appropriate units. For
+#' errors-in-variables corrected structural edges, `se` and `p_value` come from
+#' the `eiv_bootstrap` draws of [associate()] and are `NA` otherwise;
+#' `p_value` is `NA` for every other kind of row. Use
 #' [effect_ledger()] and [construct_card()] for focused views.
 #'
 #' @param x A fitted CS-SEM result object.
@@ -219,7 +222,11 @@ parameter_table.cssem_association <- function(x, ...) {
     basis <- if (categorical && is.finite(estimate)) "maximum_likelihood" else if (use_corrected) "corrected_eiv" else if (is.finite(estimate)) "naive" else "unavailable"
     ci_low <- if ("corrected_ci_low" %in% names(row)) row$corrected_ci_low[[1L]] else NA_real_
     ci_high <- if ("corrected_ci_high" %in% names(row)) row$corrected_ci_high[[1L]] else NA_real_
-    se <- NA_real_; uncertainty_method <- NULL
+    # The bootstrap standard error and p-value belong to the corrected
+    # coefficient, so they are reported only on rows whose estimate is that one.
+    se <- if (use_corrected && "corrected_se" %in% names(row)) row$corrected_se[[1L]] else NA_real_
+    p_value <- if (use_corrected && "corrected_p" %in% names(row)) row$corrected_p[[1L]] else NA_real_
+    uncertainty_method <- NULL
     if (categorical) {
       model <- x$full_models[[row$outcome[[1L]]]]
       coefficient_se <- model$coefficient_se
@@ -242,7 +249,7 @@ parameter_table.cssem_association <- function(x, ...) {
     .cssem_effect_row("structural_edge", estimate, basis, n, ci_low, ci_high,
       outcome = row$outcome[[1L]], predictor = row$predictor[[1L]],
       naive_estimate = naive, corrected_estimate = corrected, reason = reason, units = units,
-      se = se, uncertainty_method = uncertainty_method)
+      se = se, uncertainty_method = uncertainty_method, p_value = p_value)
   })
   out <- do.call(rbind, rows)
   for (name in setdiff(names(ledger), names(out))) out[[name]] <- ledger[[name]]

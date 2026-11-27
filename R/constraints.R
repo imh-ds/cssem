@@ -96,6 +96,7 @@ cssem_constraint <- function(equal = list(), fixed = numeric()) {
 # reliabilities still describe the data, so they are kept.
 .constraint_effect_rows <- function(rows, model) {
   unavailable <- c("corrected_estimate", "corrected_ci_low", "corrected_ci_high",
+    "corrected_se", "corrected_p",
     "latent_standardized_estimate", "latent_standardized_ci_low", "latent_standardized_ci_high",
     "eiv_stable", "eiv_rank", "eiv_condition_number", "eiv_corrected_condition_number", "eiv_singular",
     "correction_shrink", "correction_strength", "reliability_floor_applied")

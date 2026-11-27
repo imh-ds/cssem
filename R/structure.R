@@ -815,8 +815,11 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 }
 
 # Percentile bootstrap of the corrected slopes, resampling respondents. This
-# reflects sampling variability of the errors-in-variables estimator; the
-# reliability inputs are held fixed at their measurement-model estimates.
+# reflects sampling variability of the errors-in-variables estimator given the
+# locked scores; the measurement model is never refit. Where posterior variances
+# are passed and the outcome has no interaction term, .eiv_coefficients()
+# re-estimates predictor reliability on every resample. Otherwise (interaction
+# models, user-supplied reliabilities, score-only fits) reliability stays fixed.
 .eiv_bootstrap <- function(scores, outcome, predictors, reliability, replicates, seed,
                            weights = NULL, posterior_var = NULL, level = .95) {
   if (replicates < 1L) return(NULL)
@@ -829,6 +832,17 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       posterior_var = if (is.null(posterior_var)) NULL else posterior_var[idx, , drop = FALSE])$corrected
   }
   estimates
+}
+
+# Two-sided percentile-bootstrap p-value for H0: coefficient = 0. It inverts the
+# percentile interval: twice the smaller share of draws on either side of zero,
+# counting the point estimate as one extra draw so that p is never zero (its
+# floor is 2 / (draws + 1)). It agrees with whether the interval at level 1 - p
+# excludes zero, up to the quantile interpolation at the boundary.
+.bootstrap_percentile_p <- function(draws) {
+  draws <- draws[is.finite(draws)]
+  if (!length(draws)) return(NA_real_)
+  min(1, 2 * (1 + min(sum(draws <= 0), sum(draws >= 0))) / (length(draws) + 1))
 }
 
 # Corrected structural effects for one outcome. Edges whose selected shape is
@@ -852,6 +866,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       predictor_reliability = NA_real_, outcome_reliability = NA_real_, latent_standardized_estimate = NA_real_,
       latent_standardized_ci_low = NA_real_, latent_standardized_ci_high = NA_real_,
       corrected_ci_low = NA_real_, corrected_ci_high = NA_real_,
+      corrected_se = NA_real_, corrected_p = NA_real_,
       eiv_applicable = FALSE, eiv_stable = NA, eiv_n = nrow(scores), eiv_rank = NA_integer_,
       eiv_condition_number = NA_real_, eiv_corrected_condition_number = NA_real_, eiv_singular = NA,
       correction_shrink = NA_real_, correction_strength = NA_real_, reliability_floor_applied = NA,
@@ -867,8 +882,9 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   outcome_reliability <- if (outcome %in% names(reliability) && is.finite(reliability[[outcome]]) &&
     reliability[[outcome]] > 0) unname(reliability[[outcome]]) else NA_real_
   do.call(rbind, lapply(predictors, function(p) {
-    ci <- if (!is.null(boot) && applicable[[p]] && any(is.finite(boot[, p])))
-      stats::quantile(boot[, p], c((1 - level) / 2, (1 + level) / 2), na.rm = TRUE, names = FALSE) else c(NA_real_, NA_real_)
+    draws <- if (!is.null(boot) && applicable[[p]]) boot[is.finite(boot[, p]), p] else numeric()
+    ci <- if (length(draws))
+      stats::quantile(draws, c((1 - level) / 2, (1 + level) / 2), names = FALSE) else c(NA_real_, NA_real_)
     predictor_reliability <- if (.is_interaction(p)) prod(reliability[.interaction_terms(p)]) else unname(reliability[[p]])
     scale_latent <- if (.is_interaction(p) || !is.finite(predictor_reliability) || !is.finite(outcome_reliability))
       NA_real_ else sqrt(predictor_reliability / outcome_reliability)
@@ -880,6 +896,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       latent_standardized_estimate = corrected * scale_latent,
       latent_standardized_ci_low = ci[[1L]] * scale_latent, latent_standardized_ci_high = ci[[2L]] * scale_latent,
       corrected_ci_low = ci[[1L]], corrected_ci_high = ci[[2L]],
+      corrected_se = if (length(draws) > 1L) stats::sd(draws) else NA_real_,
+      corrected_p = .bootstrap_percentile_p(draws),
       eiv_applicable = applicable[[p]], eiv_stable = applicable[[p]] && isTRUE(fit$stable),
       eiv_n = diagnostic$n, eiv_rank = diagnostic$rank,
       eiv_condition_number = diagnostic$condition_number,
@@ -960,7 +978,9 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   asserted) reliability carried on `fit`; when no reliability is available
 #'   the corrected estimate is omitted rather than reported uncorrected.
 #' @param eiv_bootstrap Number of percentile-bootstrap replicates for the
-#'   corrected-estimate interval. Zero disables the interval.
+#'   corrected-estimate interval, standard error, and p-value. Zero (the
+#'   default) disables all three. Use a large number (999 or more) when
+#'   reporting p-values. See the section on corrected-path p-values.
 #' @param level Confidence level for the corrected-estimate interval. This is
 #'   independent of the structural shape-selection error rate.
 #' @param respondent_weighting Experimental. `"information"` applies
@@ -980,6 +1000,27 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   apply only to selected linear locked-score edges; EIV overrides,
 #'   information weighting, interactions, and nonlinear selected shapes are
 #'   rejected explicitly.
+#' @section Corrected-path p-values:
+#' With `eiv_bootstrap` above zero, `corrected_effects` reports `corrected_se`
+#' (the standard deviation of the bootstrap draws) and `corrected_p`, a
+#' two-sided percentile-bootstrap p-value for a zero corrected coefficient:
+#' twice the smaller share of draws on either side of zero, with one added to
+#' the numerator count and denominator. The smallest attainable value is
+#' `2 / (eiv_bootstrap + 1)`. It uses the same draws as the interval, so the two
+#' agree about zero apart from borderline cases. Because
+#' `latent_standardized_estimate` is the corrected estimate times a positive
+#' constant, the same p-value applies to it.
+#'
+#' The test concerns an association, not a causal effect, and is conditional:
+#' the measurement model is not refit and the selected shapes are held fixed.
+#' Predictor reliability is re-estimated on each resample only when posterior
+#' score variances are available, the outcome has no interaction term, and the
+#' value was not supplied through `reliability`. P-values are not adjusted for
+#' multiple paths, and their error rate has not been validated through the
+#' item-level measurement workflow. Check `eiv_stable`: a stabilized correction
+#' also affects the interval and p-value. Smooth edges, categorical outcomes,
+#' and constrained fits report `NA`.
+#'
 #' @return An object of class `cssem_association`.
 #' @export
 associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smooth_uncertainty = 1,

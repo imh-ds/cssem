@@ -8,8 +8,8 @@
   `parameter_table()`, and `effect_ledger()`, `evidence_report()`, and routing
   read the same values. For every edge of a constrained fit, `naive_estimate` is
   now the constrained coefficient, the corrected and latent-standardized
-  estimates and intervals are `NA`, `eiv_applicable` is `FALSE`, and the
-  correction diagnostics (including the `structural_eiv` rows of
+  estimates, intervals, standard errors, and p-values are `NA`,
+  `eiv_applicable` is `FALSE`, and the correction diagnostics (including the `structural_eiv` rows of
   `numerical_diagnostics()`) are `NA` with a message saying the correction is
   disabled. `parameter_table()` gives the same reason. Rerun `associate()` to
   correct results from a constrained fit made with an earlier version.
@@ -19,6 +19,20 @@
   `eiv_bootstrap` above zero is now an error for constrained associations,
   because resamples were refit without the constraints. `causal_effect()` and
   `causal_indirect_effect()` do not apply constraints yet.
+
+## P-values for corrected structural paths (2026-11-26)
+
+* `associate()` now reports `corrected_se` and `corrected_p` in
+  `corrected_effects` and `effect_ledger()` when `eiv_bootstrap` is above zero;
+  `parameter_table()` carries them as `se` and a new `p_value` column. The
+  p-value is a two-sided percentile-bootstrap test of a zero corrected
+  coefficient, computed from the same draws as the existing interval, so
+  estimates and intervals are unchanged. Draws are not retained on older
+  objects: rerun `associate()` to obtain the new columns.
+* The test is conditional on the locked scores and selected shapes and is not
+  adjusted for multiple paths. A score-level pilot rejected a true-zero path at
+  .048 to .064 for a nominal .05; the item-level workflow is not yet validated.
+  See `docs/associational-structure.md`.
 
 ## Study-specific simulation workflow (2026-09-23)
 

@@ -59,6 +59,72 @@ test_that("structural bootstrap intervals honor an explicit confidence level", {
   expect_true(is.finite(association$corrected_effects$corrected_ci_high))
 })
 
+test_that("percentile-bootstrap p-values invert the percentile interval", {
+  p <- cssem:::.bootstrap_percentile_p
+  expect_equal(p(seq_len(999)), 2 / 1000)
+  expect_equal(p(-seq_len(999)), 2 / 1000)
+  expect_equal(p(c(rep(-1, 9), rep(1, 990))), 2 * 10 / 1000)
+  expect_equal(p(c(rep(-1, 50), rep(1, 49))), 1)
+  expect_equal(p(c(seq_len(99), NA, Inf)), 2 / 100)
+  expect_true(is.na(p(numeric())))
+  expect_true(is.na(p(c(NA_real_, NaN))))
+})
+
+test_that("corrected paths report a bootstrap standard error and p-value", {
+  set.seed(31)
+  n <- 200
+  A <- rnorm(n); C <- .6 * A + rnorm(n, sd = .8)
+  # B is uncorrelated with A and C in this sample, so its path is zero by
+  # construction rather than by the luck of the draw.
+  B <- stats::residuals(stats::lm(rnorm(n) ~ A + C))
+  fit <- structure(list(
+    locked_scores = data.frame(A = as.numeric(scale(A)), B = as.numeric(scale(B)), C = as.numeric(scale(C))),
+    folds = rep(1:3, length.out = n)
+  ), class = "fit_states")
+  spec <- specify_structure(C ~ linear(A) + linear(B), order = c("A", "B", "C"))
+  run <- function(replicates) associate(fit, spec, structural_repeats = 1L, shadow_scope = "temporal",
+    reliability = c(A = .8, B = .8, C = .8), eiv_bootstrap = replicates, seed = 6L)
+  association <- run(199L)
+  corrected <- association$corrected_effects
+  draws <- cssem:::.eiv_bootstrap(association$scores, "C", c("A", "B"), association$reliability, 199L, 6L)
+  expect_equal(corrected$corrected_se, unname(apply(draws, 2L, stats::sd)))
+  expect_equal(corrected$corrected_p, unname(apply(draws, 2L, cssem:::.bootstrap_percentile_p)))
+  # A strong path sits at the floor and its interval excludes zero; the null
+  # path's interval and p-value agree that zero is not excluded.
+  expect_equal(corrected$corrected_p[corrected$predictor == "A"], 2 / 200)
+  expect_gt(corrected$corrected_p[corrected$predictor == "B"], .05)
+  excludes_zero <- corrected$corrected_ci_low > 0 | corrected$corrected_ci_high < 0
+  expect_identical(excludes_zero, corrected$corrected_p < .05)
+
+  ledger <- effect_ledger(association)
+  expect_true(all(c("corrected_se", "corrected_p") %in% names(ledger)))
+  table <- parameter_table(association)
+  position <- match(paste(table$outcome, table$predictor), paste(corrected$outcome, corrected$predictor))
+  expect_equal(table$p_value, corrected$corrected_p[position])
+  expect_equal(table$se, corrected$corrected_se[position])
+
+  without <- run(0L)
+  expect_true(all(is.na(without$corrected_effects$corrected_p)))
+  expect_true(all(is.na(without$corrected_effects$corrected_se)))
+  expect_true(all(is.na(parameter_table(without)$p_value)))
+})
+
+test_that("paths without a corrected coefficient report no p-value", {
+  set.seed(32)
+  n <- 150
+  A <- rnorm(n); B <- A + rnorm(n)
+  scores <- data.frame(A = as.numeric(scale(A)), B = as.numeric(scale(B)))
+  smooth <- cssem:::.corrected_effects(scores, "B", c(A = "smooth_df3"), c(A = .8, B = .8),
+    replicates = 40L, seed = 1L)
+  expect_true(is.na(smooth$corrected_p) && is.na(smooth$corrected_se))
+  unreliable <- cssem:::.corrected_effects(scores, "B", c(A = "linear"), c(A = NA_real_, B = .8),
+    replicates = 40L, seed = 1L)
+  expect_true(is.na(unreliable$corrected_p) && is.na(unreliable$corrected_se))
+  categorical <- cssem:::.corrected_effects(scores, "B", c(A = "linear"), c(A = .8, B = .8),
+    replicates = 40L, seed = 1L, family = binary_outcome())
+  expect_true(is.na(categorical$corrected_p) && is.na(categorical$corrected_se))
+})
+
 test_that("edge declarations support policies while preserving character vectors", {
   declared <- cssem_structure(list(
     Quality = list(Trust = cssem_effect("monotone_increasing")),
@@ -380,6 +446,7 @@ test_that("structural reports expose interaction errors-in-variables corrections
   expect_true(isTRUE(interaction$eiv_applicable))
   expect_true(is.finite(interaction$corrected_estimate))
   expect_true(is.finite(interaction$corrected_ci_low) && is.finite(interaction$corrected_ci_high))
+  expect_true(is.finite(interaction$corrected_se) && is.finite(interaction$corrected_p))
   expect_equal(interaction$corrected_estimate, unname(direct$corrected[["X:W"]]))
   expect_equal(interaction$predictor_reliability, .8 * .8)
 })

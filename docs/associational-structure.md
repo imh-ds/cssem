@@ -48,6 +48,60 @@ corrected-effect bootstrap intervals condition on the selected shapes.
 respondent_weighting = "information" remains experimental and is off by
 default.
 
+## P-values for corrected paths
+
+Set eiv_bootstrap to get a standard error and p-value beside each corrected
+interval:
+
+    association <- associate(fit, structure, eiv_bootstrap = 999, seed = 42)
+    effect_ledger(association)[, c("outcome", "predictor",
+      "corrected_estimate", "corrected_ci_low", "corrected_ci_high",
+      "corrected_se", "corrected_p")]
+
+parameter_table() carries the same values as se and p_value.
+
+corrected_p tests whether the corrected coefficient is zero. It is a two-sided
+percentile-bootstrap p-value: twice the smaller share of draws on either side
+of zero, with one added to the numerator count and denominator. It can never be
+below 2 / (eiv_bootstrap + 1), and it uses the same draws as the percentile
+interval, so the two agree about zero apart from borderline cases.
+latent_standardized_estimate is the corrected estimate times a positive
+constant, so the same p-value applies.
+
+Read it with these limits:
+
+- It is a test of association, not of a causal effect.
+- It conditions on the locked scores and the selected shapes. The measurement
+  model is not refit, and shape selection is not repeated.
+- Predictor reliability is re-estimated on each resample only when posterior
+  score variances are available, the outcome has no interaction term, and the
+  value was not supplied through reliability. Otherwise it is held fixed.
+- It is not adjusted for testing several paths.
+- Smooth edges, categorical outcomes, constrained fits, and runs with
+  eiv_bootstrap = 0 report NA.
+- Check eiv_stable. A stabilized correction affects the interval and p-value
+  too.
+- Do not substitute a p-value from an uncorrected regression. When a
+  correlated predictor is measured with error, that test can reject far too
+  often for a corrected path that is truly zero.
+
+Calibration evidence so far is a pilot on simulated scores
+([tools/validation/path-p-null-pilot.R](../tools/validation/path-p-null-pilot.R)):
+two predictors correlated .5 in the latent states, one with a true path of .5
+and the tested one with a true path of zero, reliability equal for all three
+variables, 1,000 replications of 499 draws per row.
+
+| n | Reliability | Rejected at .05: corrected_p | Rejected at .05: uncorrected OLS |
+| --- | --- | --- | --- |
+| 150 | .6 | .054 | .131 |
+| 400 | .6 | .064 | .272 |
+| 150 | .8 | .056 | .101 |
+| 400 | .8 | .048 | .176 |
+
+The pilot does not cover item-level measurement fitting, shape selection,
+interactions, or non-Gaussian errors, so it is not a validation of corrected_p
+for the full workflow.
+
 ## Shadow benchmarks
 
 Declare an ordering when theory supplies a temporal order:

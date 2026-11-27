@@ -70,7 +70,9 @@ asserted) reliability carried on \code{fit}; when no reliability is available
 the corrected estimate is omitted rather than reported uncorrected.}
 
 \item{eiv_bootstrap}{Number of percentile-bootstrap replicates for the
-corrected-estimate interval. Zero disables the interval.}
+corrected-estimate interval, standard error, and p-value. Zero (the
+default) disables all three. Use a large number (999 or more) when
+reporting p-values. See the section on corrected-path p-values.}
 
 \item{respondent_weighting}{Experimental. \code{"information"} applies
 inverse-variance respondent weighting from the posterior SD. It is
@@ -104,3 +106,26 @@ An object of class \code{cssem_association}.
 Selects at most one nonlinear declared edge per outcome. Candidate shape
 selection is repeated cross-validation only; it does not make causal claims.
 }
+\section{Corrected-path p-values}{
+
+With \code{eiv_bootstrap} above zero, \code{corrected_effects} reports \code{corrected_se}
+(the standard deviation of the bootstrap draws) and \code{corrected_p}, a
+two-sided percentile-bootstrap p-value for a zero corrected coefficient:
+twice the smaller share of draws on either side of zero, with one added to
+the numerator count and denominator. The smallest attainable value is
+\code{2 / (eiv_bootstrap + 1)}. It uses the same draws as the interval, so the two
+agree about zero apart from borderline cases. Because
+\code{latent_standardized_estimate} is the corrected estimate times a positive
+constant, the same p-value applies to it.
+
+The test concerns an association, not a causal effect, and is conditional:
+the measurement model is not refit and the selected shapes are held fixed.
+Predictor reliability is re-estimated on each resample only when posterior
+score variances are available, the outcome has no interaction term, and the
+value was not supplied through \code{reliability}. P-values are not adjusted for
+multiple paths, and their error rate has not been validated through the
+item-level measurement workflow. Check \code{eiv_stable}: a stabilized correction
+also affects the interval and p-value. Smooth edges, categorical outcomes,
+and constrained fits report \code{NA}.
+}
+
