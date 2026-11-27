@@ -283,16 +283,130 @@ print.cssem_measurement_invariance <- function(x, ...) {
   list(estimate = if (available) left$estimate[[1L]] - right$estimate[[1L]] else NA_real_, available = available)
 }
 
+# One group's constrained solve. Every outcome uses the same rows, because an
+# equality constraint can link outcomes. An unsolvable group returns NA with
+# the reason; it is never refit without the constraints.
+.group_constrained_solve <- function(scores, shapes, constraints) {
+  edges <- unlist(lapply(names(shapes), function(outcome)
+    paste(outcome, names(shapes[[outcome]]), sep = "~")), use.names = FALSE)
+  estimate <- stats::setNames(rep(NA_real_, length(edges)), edges)
+  if (nrow(scores) < max(lengths(shapes)) + 3L)
+    return(list(estimate = estimate, reason = "Too few complete rows in this group."))
+  solved <- tryCatch(.constraint_apply(lapply(shapes, function(x) list(shapes = x)), scores, constraints)$models,
+    error = function(e) conditionMessage(e))
+  if (is.character(solved))
+    return(list(estimate = estimate, reason = paste("Constrained group fit failed:", solved)))
+  for (outcome in names(shapes))
+    estimate[paste(outcome, names(shapes[[outcome]]), sep = "~")] <-
+      solved[[outcome]]$coefficient[names(shapes[[outcome]])]
+  # Equal paths are one parameter; remove rounding so their contrasts match exactly.
+  for (group in constraints$equal) estimate[group] <- estimate[[group[[1L]]]]
+  list(estimate = estimate, reason = "")
+}
+
+.group_constraint_label <- function(edge, constraints) {
+  if (edge %in% names(constraints$fixed))
+    return(paste("fixed at", format(constraints$fixed[[edge]])))
+  for (group in constraints$equal) if (edge %in% group)
+    return(paste("equal:", paste(group, collapse = " = ")))
+  "none"
+}
+
+# Group effects and contrasts for a constrained association. Each permutation
+# draw solves the two relabeled groups once and yields every path's difference,
+# so equality-linked paths share one null distribution.
+.group_constrained_comparison <- function(scores, labels, group_labels, reference, targets, shapes,
+                                          constraints, permutations, level) {
+  required <- unique(c(names(shapes), unlist(lapply(shapes, function(x)
+    lapply(names(x), .predictor_constructs)), use.names = FALSE)))
+  complete <- apply(as.matrix(scores[, required, drop = FALSE]), 1L, function(x) all(is.finite(x)))
+  fits <- stats::setNames(lapply(group_labels, function(g)
+    .group_constrained_solve(scores[complete & labels == g, , drop = FALSE], shapes, constraints)), group_labels)
+  fixed <- constraints$fixed
+  effects <- list()
+  for (outcome in names(shapes)) for (g in group_labels) for (predictor in names(shapes[[outcome]])) {
+    edge <- paste(outcome, predictor, sep = "~"); is_fixed <- edge %in% names(fixed)
+    # A fixed path has its declared value whether or not the group can be solved.
+    estimate <- if (is_fixed) unname(fixed[[edge]]) else unname(fits[[g]]$estimate[[edge]])
+    effects[[length(effects) + 1L]] <- data.frame(outcome = outcome, predictor = predictor,
+      shape = shapes[[outcome]][[predictor]], group = g, estimate = estimate,
+      n = sum(complete & labels == g), available = is.finite(estimate),
+      availability_reason = if (is.finite(estimate)) "" else fits[[g]]$reason,
+      constraint = .group_constraint_label(edge, constraints), stringsAsFactors = FALSE)
+  }
+  edges <- names(fits[[reference]]$estimate)
+  nulls <- stats::setNames(lapply(targets, function(target) {
+    null <- matrix(NA_real_, permutations, length(edges), dimnames = list(NULL, edges))
+    if (nzchar(fits[[target]]$reason) || nzchar(fits[[reference]]$reason) || all(edges %in% names(fixed)))
+      return(null)
+    pair <- complete & labels %in% c(reference, target)
+    labels_pair <- labels[pair]; scores_pair <- scores[pair, , drop = FALSE]
+    for (b in seq_len(permutations)) {
+      permuted <- sample(labels_pair, length(labels_pair), replace = FALSE)
+      left <- .group_constrained_solve(scores_pair[permuted == target, , drop = FALSE], shapes, constraints)
+      right <- .group_constrained_solve(scores_pair[permuted == reference, , drop = FALSE], shapes, constraints)
+      null[b, ] <- left$estimate - right$estimate
+    }
+    null
+  }), targets)
+  contrasts <- list()
+  for (outcome in names(shapes)) for (predictor in names(shapes[[outcome]])) for (target in targets) {
+    edge <- paste(outcome, predictor, sep = "~"); is_fixed <- edge %in% names(fixed)
+    reasons <- unique(c(fits[[reference]]$reason, fits[[target]]$reason))
+    available <- !is_fixed && !any(nzchar(reasons))
+    left <- if (available) unname(fits[[target]]$estimate[[edge]]) else NA_real_
+    right <- if (available) unname(fits[[reference]]$estimate[[edge]]) else NA_real_
+    draws <- if (available) nulls[[target]][, edge] else numeric()
+    draws <- draws[is.finite(draws)]
+    interval <- if (length(draws))
+      stats::quantile(draws, c((1 - level) / 2, (1 + level) / 2), names = FALSE) else c(NA_real_, NA_real_)
+    contrasts[[length(contrasts) + 1L]] <- data.frame(outcome = outcome, predictor = predictor,
+      shape = shapes[[outcome]][[predictor]], group = target, reference = reference,
+      estimate = left, reference_estimate = right, difference = left - right,
+      null_low = interval[[1L]], null_high = interval[[2L]],
+      p_value = if (length(draws)) (1 + sum(abs(draws) >= abs(left - right))) / (length(draws) + 1) else NA_real_,
+      n_group = sum(complete & labels == target), n_reference = sum(complete & labels == reference),
+      permutations = permutations, available = available,
+      availability_reason = if (available) "" else if (is_fixed)
+        sprintf("Path is fixed at %s by a constraint, so it cannot differ between groups.", format(fixed[[edge]]))
+        else paste(reasons[nzchar(reasons)], collapse = "; "),
+      constraint = .group_constraint_label(edge, constraints), successful_permutations = length(draws),
+      stringsAsFactors = FALSE)
+  }
+  list(group_effects = do.call(rbind, effects),
+    contrasts = if (length(contrasts)) do.call(rbind, contrasts) else data.frame())
+}
+
 #' Compare declared structural paths between groups
 #'
 #' Structural estimates use the association's pooled locked scores and selected
 #' shapes. Linear and product edges receive scalar contrasts; nonlinear edges
 #' remain explicitly unavailable because one scalar difference is not defined.
-#' Optional label permutations preserve the observed group sizes.
+#' Optional label permutations preserve the observed group sizes. Permutation
+#' p-values are label-randomization diagnostics, not causal interaction tests.
 #'
-#' An association fitted with an active [cssem_constraint()] is refused, because
-#' the within-group refits would not apply the constraints. Rerun [associate()]
-#' without constraints to compare groups.
+#' @section Constrained associations:
+#' For an association fitted with an active [cssem_constraint()], the
+#' constraints are applied within each group: each group, observed or permuted,
+#' is solved by constrained least squares on its own rows, using the rows that
+#' are complete for every construct in the structural model.
+#' \itemize{
+#'   \item Equality-constrained paths share one value within a group. That value
+#'     may differ between groups; nothing is forced to be equal across groups.
+#'     Linked paths therefore have identical differences and p-values, and are
+#'     one comparison rather than several.
+#'   \item A fixed path takes its declared value in every group, including a
+#'     group that cannot be solved. Its contrast is unavailable, with no
+#'     difference or p-value.
+#'   \item Other paths are compared as usual, from the constrained within-group
+#'     solve.
+#'   \item A group with fewer rows than the largest outcome equation's
+#'     predictors plus three, or whose constrained system is rank deficient, is
+#'     unavailable with that reason. Permutation draws that cannot be solved are
+#'     left out of the p-value and null interval.
+#' }
+#' `group_effects` and `contrasts` then have a `constraint` column, and
+#' `contrasts` also reports `successful_permutations`, the number of draws used.
 #'
 #' @param association A [associate()] result.
 #' @param group A column name or group vector aligned to the association input.
@@ -309,7 +423,6 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   comparison_call <- match.call()
   .preserve_seed()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association object.", call. = FALSE)
-  .refuse_constrained(association, "group_comparison")
   if (length(permutations) != 1L || !is.numeric(permutations) || !is.finite(permutations) ||
       permutations < 0 || permutations != as.integer(permutations)) stop("permutations must be a non-negative whole number.", call. = FALSE)
   if (length(seed) != 1L || !is.numeric(seed) || !is.finite(seed) || seed != as.integer(seed))
@@ -321,51 +434,61 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   metadata <- .group_metadata(resolved$values, resolved$labels, as.integer(min_group_size))
   targets <- setdiff(resolved$labels, reference)
   shapes <- .group_selected_shapes(association)
-  group_effects <- do.call(rbind, lapply(names(shapes), function(outcome)
-    .group_shape_effects(association$scores, resolved$values, outcome, shapes[[outcome]], resolved$labels)))
-  rows <- list(); index <- 0L; set.seed(seed)
-  for (outcome in names(shapes)) for (predictor in names(shapes[[outcome]])) for (target in targets) {
-    shape <- shapes[[outcome]][[predictor]]
-    pair <- resolved$values %in% c(reference, target)
-    score_columns <- unique(c(outcome, unlist(lapply(names(shapes[[outcome]]), .predictor_constructs), use.names = FALSE)))
-    complete <- pair & apply(as.matrix(association$scores[, score_columns, drop = FALSE]), 1L,
-      function(x) all(is.finite(x)))
-    labels_pair <- resolved$values[complete]; scores_pair <- association$scores[complete, , drop = FALSE]
-    observed <- .group_edge_difference(scores_pair, labels_pair, outcome, predictor, shapes[[outcome]], target, reference)
-    null <- numeric(as.integer(permutations))
-    if (isTRUE(observed[["available"]]) && permutations > 0L && length(unique(labels_pair)) == 2L) {
-      for (b in seq_len(as.integer(permutations))) {
-        permuted <- sample(labels_pair, length(labels_pair), replace = FALSE)
-        null[[b]] <- .group_edge_difference(scores_pair, permuted, outcome, predictor, shapes[[outcome]], target, reference)[["estimate"]]
+  constrained <- isTRUE(association$constraints$active)
+  set.seed(seed)
+  if (constrained) {
+    solved <- .group_constrained_comparison(association$scores, resolved$values, resolved$labels, reference,
+      targets, shapes, association$constraints, as.integer(permutations), level)
+    group_effects <- solved$group_effects; contrasts <- solved$contrasts
+  } else {
+    group_effects <- do.call(rbind, lapply(names(shapes), function(outcome)
+      .group_shape_effects(association$scores, resolved$values, outcome, shapes[[outcome]], resolved$labels)))
+    rows <- list(); index <- 0L
+    for (outcome in names(shapes)) for (predictor in names(shapes[[outcome]])) for (target in targets) {
+      shape <- shapes[[outcome]][[predictor]]
+      pair <- resolved$values %in% c(reference, target)
+      score_columns <- unique(c(outcome, unlist(lapply(names(shapes[[outcome]]), .predictor_constructs), use.names = FALSE)))
+      complete <- pair & apply(as.matrix(association$scores[, score_columns, drop = FALSE]), 1L,
+        function(x) all(is.finite(x)))
+      labels_pair <- resolved$values[complete]; scores_pair <- association$scores[complete, , drop = FALSE]
+      observed <- .group_edge_difference(scores_pair, labels_pair, outcome, predictor, shapes[[outcome]], target, reference)
+      null <- numeric(as.integer(permutations))
+      if (isTRUE(observed[["available"]]) && permutations > 0L && length(unique(labels_pair)) == 2L) {
+        for (b in seq_len(as.integer(permutations))) {
+          permuted <- sample(labels_pair, length(labels_pair), replace = FALSE)
+          null[[b]] <- .group_edge_difference(scores_pair, permuted, outcome, predictor, shapes[[outcome]], target, reference)[["estimate"]]
+        }
       }
+      p <- if (permutations > 0L && isTRUE(observed[["available"]]) && any(is.finite(null)))
+        (1 + sum(abs(null) >= abs(observed[["estimate"]]), na.rm = TRUE)) / (sum(is.finite(null)) + 1) else NA_real_
+      null_interval <- if (any(is.finite(null)))
+        stats::quantile(null, c((1 - level) / 2, (1 + level) / 2), na.rm = TRUE, names = FALSE) else c(NA_real_, NA_real_)
+      target_info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == target, , drop = FALSE]
+      reference_info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == reference, , drop = FALSE]
+      index <- index + 1L
+      rows[[index]] <- data.frame(outcome = outcome, predictor = predictor, shape = shape, group = target,
+        reference = reference, estimate = if (isTRUE(observed[["available"]])) group_effects$estimate[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == target][[1L]] else NA_real_,
+        reference_estimate = if (isTRUE(observed[["available"]])) group_effects$estimate[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == reference][[1L]] else NA_real_,
+        difference = if (isTRUE(observed[["available"]])) observed[["estimate"]] else NA_real_,
+        null_low = null_interval[[1L]], null_high = null_interval[[2L]], p_value = p,
+        n_group = if (nrow(target_info)) target_info$n[[1L]] else 0L,
+        n_reference = if (nrow(reference_info)) reference_info$n[[1L]] else 0L,
+        permutations = as.integer(permutations), available = isTRUE(observed[["available"]]),
+        availability_reason = if (isTRUE(observed[["available"]])) "" else {
+          info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group %in% c(target, reference), , drop = FALSE]
+          paste(unique(info$availability_reason), collapse = "; ")
+        }, stringsAsFactors = FALSE)
     }
-    p <- if (permutations > 0L && isTRUE(observed[["available"]]) && any(is.finite(null)))
-      (1 + sum(abs(null) >= abs(observed[["estimate"]]), na.rm = TRUE)) / (sum(is.finite(null)) + 1) else NA_real_
-    null_interval <- if (any(is.finite(null)))
-      stats::quantile(null, c((1 - level) / 2, (1 + level) / 2), na.rm = TRUE, names = FALSE) else c(NA_real_, NA_real_)
-    target_info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == target, , drop = FALSE]
-    reference_info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == reference, , drop = FALSE]
-    index <- index + 1L
-    rows[[index]] <- data.frame(outcome = outcome, predictor = predictor, shape = shape, group = target,
-      reference = reference, estimate = if (isTRUE(observed[["available"]])) group_effects$estimate[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == target][[1L]] else NA_real_,
-      reference_estimate = if (isTRUE(observed[["available"]])) group_effects$estimate[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group == reference][[1L]] else NA_real_,
-      difference = if (isTRUE(observed[["available"]])) observed[["estimate"]] else NA_real_,
-      null_low = null_interval[[1L]], null_high = null_interval[[2L]], p_value = p,
-      n_group = if (nrow(target_info)) target_info$n[[1L]] else 0L,
-      n_reference = if (nrow(reference_info)) reference_info$n[[1L]] else 0L,
-      permutations = as.integer(permutations), available = isTRUE(observed[["available"]]),
-      availability_reason = if (isTRUE(observed[["available"]])) "" else {
-        info <- group_effects[group_effects$outcome == outcome & group_effects$predictor == predictor & group_effects$group %in% c(target, reference), , drop = FALSE]
-        paste(unique(info$availability_reason), collapse = "; ")
-      }, stringsAsFactors = FALSE)
+    contrasts <- if (length(rows)) do.call(rbind, rows) else data.frame()
   }
-  contrasts <- if (length(rows)) do.call(rbind, rows) else data.frame()
+  limitations <- c("Structural contrasts use pooled locked construct states and retain the association's selected shapes.",
+    "Permutation p-values are label-randomization diagnostics, not causal interaction tests.",
+    "Nonlinear edges have no single scalar path contrast and are reported as unavailable.")
+  if (constrained) limitations <- c(limitations,
+    "Constraints are applied within each group: equality-linked paths share one value per group, which may differ between groups, and are one comparison; fixed paths have no contrast.")
   result <- structure(list(groups = metadata, reference = reference, group_effects = group_effects,
     contrasts = contrasts, permutation_settings = list(permutations = as.integer(permutations), seed = seed, level = level),
-    status = "associational_group_contrast",
-    limitations = c("Structural contrasts use pooled locked construct states and retain the association's selected shapes.",
-      "Permutation p-values are label-randomization diagnostics, not causal interaction tests.",
-      "Nonlinear edges have no single scalar path contrast and are reported as unavailable.")),
+    status = "associational_group_contrast", limitations = limitations),
     class = "cssem_group_comparison")
   association_provenance <- association$provenance_record
   input <- if (!is.null(association_provenance)) association_provenance$input else {

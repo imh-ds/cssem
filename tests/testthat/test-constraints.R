@@ -124,24 +124,151 @@ test_that("causal functions, causal routing, and reports refuse constrained fits
   expect_s3_class(evidence_report(free, routing = free_routed, causal = indirect), "evidence_report")
 })
 
-test_that("group comparisons refuse constrained fits and still refit unconstrained ones", {
-  n <- 120L; set.seed(23)
-  A <- rnorm(n); B <- .4 * A + rnorm(n); C <- .5 * A + .3 * B + rnorm(n)
-  scores <- data.frame(A = A, B = B, C = C); group <- rep(c("g1", "g2"), length.out = n)
-  fit <- structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),
-    reliability = c(A = .7, B = .7, C = .7), row_ids = seq_len(n)), class = "fit_states")
-  structure <- specify_structure(B ~ linear(A), C ~ linear(A) + linear(B), order = c("A", "B", "C"))
-  constrained <- associate(fit, structure, structural_repeats = 1L, seed = 4L,
-    constraints = cssem_constraint(fixed = c("C~A" = 0)))
-  expect_error(group_comparison(constrained, group, permutations = 0L), "group_comparison\\(\\).*constraints")
+# Locked scores for within-group constraint tests: path slopes differ by group.
+group_constraint_fit <- function(n = 160L) {
+  set.seed(23)
+  group <- rep(c("g1", "g2"), length.out = n); first <- group == "g1"
+  A <- stats::rnorm(n); B <- ifelse(first, .2, .8) * A + stats::rnorm(n)
+  C <- ifelse(first, .7, .3) * A + ifelse(first, .2, .5) * B + stats::rnorm(n)
+  scores <- data.frame(A = A, B = B, C = C)
+  list(scores = scores, group = group, fit = structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),
+    reliability = c(A = .7, B = .7, C = .7), row_ids = seq_len(n)), class = "fit_states"))
+}
 
-  # No constraints, or a declaration that restricts nothing, still compares groups.
+group_constraint_association <- function(fit, constraints) {
+  associate(fit, specify_structure(B ~ linear(A), C ~ linear(A) + linear(B), order = c("A", "B", "C")),
+    structural_repeats = 1L, seed = 4L, constraints = constraints)
+}
+
+# Independent solve of B~A = C~A by reparameterising to one shared column.
+solve_shared_slope <- function(d) {
+  X <- rbind(cbind(1, 0, d$A, 0), cbind(0, 1, d$A, d$B))
+  beta <- unname(stats::lm.fit(X, c(d$B, d$C))$coefficients)
+  c("B~A" = beta[[3L]], "C~A" = beta[[3L]], "C~B" = beta[[4L]])
+}
+
+edge_names <- function(rows) paste(rows$outcome, rows$predictor, sep = "~")
+
+test_that("equality constraints hold within each group and in every permutation refit", {
+  data <- group_constraint_fit()
+  association <- group_constraint_association(data$fit, cssem_constraint(equal = list(c("B~A", "C~A"))))
+  result <- group_comparison(association, data$group, reference = "g1", permutations = 39L, seed = 7L)
+
+  effects <- result$group_effects
+  for (g in c("g1", "g2")) {
+    own <- effects[effects$group == g, ]
+    expected <- solve_shared_slope(data$scores[data$group == g, ])
+    expect_equal(own$estimate, unname(expected[edge_names(own)]), tolerance = 1e-8, info = g)
+    expect_identical(own$estimate[edge_names(own) == "B~A"], own$estimate[edge_names(own) == "C~A"])
+  }
+  # The shared value is not forced to be equal across groups.
+  expect_gt(abs(diff(effects$estimate[edge_names(effects) == "B~A"])), .01)
+
+  contrasts <- result$contrasts
+  set.seed(7L)
+  null <- t(vapply(seq_len(39L), function(b) {
+    permuted <- sample(data$group, length(data$group), replace = FALSE)
+    solve_shared_slope(data$scores[permuted == "g2", ]) - solve_shared_slope(data$scores[permuted == "g1", ])
+  }, numeric(3L)))
+  for (edge in colnames(null)) {
+    row <- contrasts[edge_names(contrasts) == edge, ]
+    expect_equal(row$difference, row$estimate - row$reference_estimate, tolerance = 1e-12, info = edge)
+    expect_equal(c(row$null_low, row$null_high),
+      unname(stats::quantile(null[, edge], c(.025, .975))), tolerance = 1e-8, info = edge)
+    expect_equal(row$p_value, (1 + sum(abs(null[, edge]) >= abs(row$difference))) / 40, info = edge)
+    expect_equal(row$successful_permutations, 39L, info = edge)
+  }
+  linked <- contrasts[edge_names(contrasts) %in% c("B~A", "C~A"), ]
+  for (column in c("difference", "null_low", "null_high", "p_value"))
+    expect_identical(linked[[column]][[1L]], linked[[column]][[2L]], info = column)
+  expect_equal(linked$constraint, rep("equal: B~A = C~A", 2L))
+  expect_equal(contrasts$constraint[edge_names(contrasts) == "C~B"], "none")
+  expect_match(paste(result$limitations, collapse = " "), "within each group")
+})
+
+test_that("a fixed path takes its value in every group and has no contrast", {
+  data <- group_constraint_fit()
+  association <- group_constraint_association(data$fit, cssem_constraint(fixed = c("C~A" = .2)))
+  result <- group_comparison(association, data$group, reference = "g1", permutations = 19L, seed = 7L)
+
+  effects <- result$group_effects
+  expect_identical(effects$estimate[edge_names(effects) == "C~A"], c(.2, .2))
+  for (g in c("g1", "g2")) {
+    d <- data$scores[data$group == g, ]; own <- effects[effects$group == g, ]
+    expect_equal(own$estimate[edge_names(own) == "B~A"], unname(stats::coef(stats::lm(B ~ A, d))[["A"]]), tolerance = 1e-8)
+    expect_equal(own$estimate[edge_names(own) == "C~B"],
+      unname(stats::coef(stats::lm(I(C - .2 * A) ~ B, d))[["B"]]), tolerance = 1e-8)
+  }
+  fixed <- result$contrasts[edge_names(result$contrasts) == "C~A", ]
+  expect_false(fixed$available)
+  for (column in c("estimate", "reference_estimate", "difference", "null_low", "null_high", "p_value"))
+    expect_true(is.na(fixed[[column]]), info = column)
+  expect_match(fixed$availability_reason, "[Ff]ixed")
+  expect_equal(fixed$successful_permutations, 0L)
+  free <- result$contrasts[edge_names(result$contrasts) != "C~A", ]
+  expect_true(all(free$available)); expect_true(all(is.finite(free$p_value)))
+})
+
+test_that("groups that cannot be solved under the constraints are unavailable", {
+  data <- group_constraint_fit()
+  group <- data$group
+  group[1:3] <- "small"; group[4:23] <- "flat"
+  data$fit$locked_scores$B[group == "flat"] <- 1
+  association <- group_constraint_association(data$fit, cssem_constraint(equal = list(c("B~A", "C~A"))))
+  expect_warning(result <- group_comparison(association, group, reference = "g1", permutations = 9L, seed = 7L),
+    "below min_group_size")
+
+  effects <- result$group_effects
+  unsolved <- effects[effects$group %in% c("small", "flat"), ]
+  expect_false(any(unsolved$available)); expect_true(all(is.na(unsolved$estimate)))
+  expect_match(unsolved$availability_reason[unsolved$group == "small"], "Too few complete rows")
+  expect_match(unsolved$availability_reason[unsolved$group == "flat"], "rank deficient")
+  bad <- result$contrasts[result$contrasts$group %in% c("small", "flat"), ]
+  expect_false(any(bad$available))
+  for (column in c("difference", "null_low", "null_high", "p_value"))
+    expect_true(all(is.na(bad[[column]])), info = column)
+  expect_true(all(bad$successful_permutations == 0L))
+  expect_true(all(result$contrasts$available[result$contrasts$group == "g2"]))
+})
+
+test_that("permutation draws that cannot be solved are excluded, not counted as zero", {
+  data <- group_constraint_fit(80L)
+  # Four rows carry D, so some relabelings leave one group without variation in D.
+  D <- numeric(80L); D[1:4] <- 1
+  data$scores$D <- D; data$fit$locked_scores$D <- D; data$fit$reliability <- c(data$fit$reliability, D = .7)
+  association <- associate(data$fit,
+    specify_structure(B ~ linear(A), C ~ linear(A) + linear(D), order = c("D", "A", "B", "C")),
+    structural_repeats = 1L, seed = 4L, constraints = cssem_constraint(equal = list(c("B~A", "C~A"))))
+  result <- group_comparison(association, data$group, reference = "g1", permutations = 199L, seed = 7L)
+  solve_d <- function(d) {
+    if (stats::var(d$D) == 0) return(NA_real_)
+    X <- rbind(cbind(1, 0, d$A, 0), cbind(0, 1, d$A, d$D))
+    unname(stats::lm.fit(X, c(d$B, d$C))$coefficients)[[4L]]
+  }
+  set.seed(7L)
+  null <- vapply(seq_len(199L), function(b) {
+    permuted <- sample(data$group, length(data$group), replace = FALSE)
+    solve_d(data$scores[permuted == "g2", ]) - solve_d(data$scores[permuted == "g1", ])
+  }, numeric(1L))
+  solved <- null[is.finite(null)]
+  row <- result$contrasts[edge_names(result$contrasts) == "C~D", ]
+  expect_gt(length(solved), 0L); expect_lt(length(solved), 199L)
+  expect_equal(row$successful_permutations, length(solved))
+  expect_equal(row$p_value, (1 + sum(abs(solved) >= abs(row$difference))) / (length(solved) + 1))
+  expect_equal(c(row$null_low, row$null_high), unname(stats::quantile(solved, c(.025, .975))), tolerance = 1e-8)
+})
+
+test_that("unconstrained group comparisons refit each group without constraint columns", {
+  data <- group_constraint_fit()
+  # No constraints, or a declaration that restricts nothing.
   for (constraints in list(NULL, cssem_constraint())) {
-    association <- associate(fit, structure, structural_repeats = 1L, seed = 4L, constraints = constraints)
-    effects <- group_comparison(association, group, permutations = 0L)$group_effects
+    result <- group_comparison(group_constraint_association(data$fit, constraints), data$group, permutations = 0L)
+    effects <- result$group_effects
     own <- effects[effects$outcome == "C" & effects$group == "g1", ]
     expect_equal(own$estimate[match(c("A", "B"), own$predictor)],
-      unname(stats::coef(stats::lm(C ~ A + B, scores[group == "g1", ]))[c("A", "B")]), tolerance = 1e-6)
+      unname(stats::coef(stats::lm(C ~ A + B, data$scores[data$group == "g1", ]))[c("A", "B")]), tolerance = 1e-6)
+    expect_false("constraint" %in% c(names(effects), names(result$contrasts)))
+    expect_false("successful_permutations" %in% names(result$contrasts))
   }
 })
 

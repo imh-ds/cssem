@@ -44,8 +44,10 @@ any are supplied.
 \item \code{\link{contrast}} reruns \code{\link{associate}} with the
 constraints on each draw. Parameter IDs ending in \code{:corrected} are
 unavailable.
-\item \code{\link{group_comparison}} stops, because its within-group refits
-would not apply the constraints.
+\item \code{\link{group_comparison}} applies the constraints within each group,
+including every permutation draw. Equality-linked paths share one value per
+group, which may differ between groups; fixed paths have no contrast. Its
+permutation p-values are label-randomization diagnostics.
 }
 }
 \examples{

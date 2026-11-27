@@ -42,8 +42,10 @@
 #'     supplied.
 #'   \item [contrast()] reruns [associate()] with the constraints on each draw.
 #'     Parameter IDs ending in `:corrected` are unavailable.
-#'   \item [group_comparison()] stops, because its within-group refits would not
-#'     apply the constraints.
+#'   \item [group_comparison()] applies the constraints within each group,
+#'     including every permutation draw. Equality-linked paths share one value
+#'     per group, which may differ between groups; fixed paths have no contrast.
+#'     Its permutation p-values are label-randomization diagnostics.
 #' }
 #'
 #' @param equal A list of character edge groups constrained to have equal
@@ -127,13 +129,12 @@ cssem_constraint <- function(equal = list(), fixed = numeric()) {
   list(models = models, diagnostics = diagnostics, declarations = constraints)
 }
 
-# For functions that fit their own models from the locked scores without
-# applying the declared constraints: the causal estimators and
-# group_comparison()'s within-group refits.
+# The causal estimators fit their own adjusted or errors-in-variables models
+# from the locked scores, none of which applies the declared constraints.
 .refuse_constrained <- function(association, caller) {
   if (isTRUE(association$constraints$active))
     stop(sprintf(paste("%s() does not support an association with active constraints: it would estimate",
-      "effects without applying them. Rerun associate() without constraints to use it."), caller),
+      "effects without applying them. Rerun associate() without constraints for causal estimates."), caller),
       call. = FALSE)
 }
 

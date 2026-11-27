@@ -31,13 +31,18 @@
   without causal effects are unchanged. Rerun `associate()` without constraints
   for causal estimates.
 
-## Group comparisons refuse constrained fits (2026-11-26)
+## Group comparisons apply constraints within groups (2026-11-26)
 
-* `group_comparison()` now stops for an association with an active
-  `cssem_constraint()`. It refits each group's paths without the constraints, so
-  a path fixed to zero could show a nonzero estimate in every group.
-  Unconstrained comparisons are unchanged. Rerun `associate()` without
-  constraints to compare groups.
+* Fixed `group_comparison()` refitting each group without an association's
+  active `cssem_constraint()`, so a path fixed to zero could show a nonzero
+  estimate in every group. The constraints are now applied within each group,
+  in the observed estimates and every permutation draw. Equality-linked paths
+  share one value per group, which may differ between groups, and have identical
+  contrasts. A fixed path takes its value in every group and its contrast is
+  unavailable. A group that is too small or rank deficient is unavailable, and
+  unsolvable permutation draws are excluded. Constrained results add a
+  `constraint` column and `successful_permutations`. Permutation p-values remain
+  label-randomization diagnostics. Unconstrained comparisons are unchanged.
 
 ## P-values for corrected structural paths (2026-11-26)
 

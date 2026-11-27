@@ -104,8 +104,11 @@ p-values](associational-structure.md#p-values-for-corrected-paths).
 estimated by pooled constrained least squares. A constrained fit reports no
 errors-in-variables corrected estimates, standard errors, or p-values.
 `indirect_effect()` decomposes it on the naive constrained coefficients, and
-`causal_effect()`, `causal_indirect_effect()`, causal routing, and
-`group_comparison()` refuse it. See [contrasts and constrained
+`causal_effect()`, `causal_indirect_effect()`, and causal routing refuse it.
+`group_comparison()` applies the constraints within each group, so an
+equality-linked value may differ between groups and a fixed path has no
+contrast; its permutation p-values are label-randomization diagnostics. See
+[contrasts and constrained
 paths](associational-structure.md#contrasts-and-constrained-paths).
 
 The package also provides separately named associational indirect effects,

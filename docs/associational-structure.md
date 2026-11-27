@@ -198,12 +198,32 @@ Later steps treat a constrained fit as follows:
 | route() | Stops if given causal edges; other statuses are routed |
 | evidence_report() | Works without causal effects; stops if any are supplied |
 | contrast() | Reruns associate() with the constraints on each draw; :corrected IDs are unavailable |
-| group_comparison() | Stops with an error |
+| group_comparison() | Applies the constraints within each group; fixed paths have no contrast |
 
-The causal functions and group_comparison() refuse because they fit their own
-models from the locked scores, which would not apply the constraints. Rerun
-associate() without constraints if you need a causal estimand or a group
-comparison.
+The causal functions refuse because they estimate their own models from the
+locked scores. Rerun associate() without constraints if you need a causal
+estimand.
+
+group_comparison() solves each group, observed or permuted, by constrained
+least squares on its own rows:
+
+    group_comparison(constrained, group = "region", permutations = 999, seed = 42)
+
+- Equality-linked paths share one value within a group, and that value may
+  differ between groups. Nothing is forced to be equal across groups. Linked
+  paths have identical differences and p-values, so count them as one
+  comparison.
+- A fixed path takes its declared value in every group. Its difference is zero
+  by design, so the contrast is unavailable, with no difference or p-value.
+- Other paths are compared from the constrained within-group solve.
+- A group that is too small or rank deficient for the solve is unavailable with
+  a reason; it is never refit without the constraints. Permutation draws that
+  cannot be solved are left out, and successful_permutations reports how many
+  were used.
+
+Permutation p-values are label-randomization diagnostics, not causal
+interaction tests, and they have not been calibrated for constrained
+comparisons.
 
 Use compare_outer() for paired held-out comparison of two completed
 validate_outer() results. Both results must retain identical partitions,
