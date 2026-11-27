@@ -127,9 +127,17 @@ the measurement model is not refit and the selected shapes are held fixed.
 Predictor reliability is re-estimated on each resample only when posterior
 score variances are available, the outcome has no interaction term, and the
 value was not supplied through \code{reliability}. P-values are not adjusted for
-multiple paths, and their error rate has not been validated through the
-item-level measurement workflow. Check \code{eiv_stable}: a stabilized correction
-also affects the interval and p-value. Smooth edges, categorical outcomes,
-and constrained fits report \code{NA}.
+multiple paths. Check \code{eiv_stable}: a stabilized correction also affects the
+interval and p-value. Smooth edges, categorical outcomes, and constrained
+fits report \code{NA}.
+
+In a simulation through the item-level workflow (two predictors correlated
+0 to .6, normal latent states, four continuous or five-category items per
+construct, complete data, linear paths, 150 to 800 respondents, 999 draws), a
+true-zero path was rejected at .042 to .073 at nominal .05, slightly liberal
+on average (.054). Power was well below that of a test on error-free states,
+especially at low reliability. Stabilized corrections never occurred, so
+their effect on the p-value is unknown, and no conditions outside that design
+were studied. See \code{docs/validation-corrected-p.md} in the package repository.
 }
 

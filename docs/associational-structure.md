@@ -85,22 +85,25 @@ Read it with these limits:
   correlated predictor is measured with error, that test can reject far too
   often for a corrected path that is truly zero.
 
-Calibration evidence so far is a pilot on simulated scores
-([tools/validation/path-p-null-pilot.R](../tools/validation/path-p-null-pilot.R)):
-two predictors correlated .5 in the latent states, one with a true path of .5
-and the tested one with a true path of zero, reliability equal for all three
-variables, 1,000 replications of 499 draws per row.
+A [calibration study](validation-corrected-p.md) ran the whole workflow from item
+responses: three constructs of four continuous or five-category items, normal
+latent states, complete data, two predictors correlated 0 to .6, declared linear
+paths, 150 to 800 respondents, and 999 draws.
 
-| n | Reliability | Rejected at .05: corrected_p | Rejected at .05: uncorrected OLS |
-| --- | --- | --- | --- |
-| 150 | .6 | .054 | .131 |
-| 400 | .6 | .064 | .272 |
-| 150 | .8 | .056 | .101 |
-| 400 | .8 | .048 | .176 |
-
-The pilot does not cover item-level measurement fitting, shape selection,
-interactions, or non-Gaussian errors, so it is not a validation of corrected_p
-for the full workflow.
+- **False positives.** At nominal .05 a true-zero path was rejected at .042 to
+  .073 across 42 conditions. All met the pre-registered band of .025 to .075 and
+  7 fell outside .04 to .06. The test is slightly liberal (.054 pooled, .058 at
+  150 respondents). Uncorrected OLS reached .93.
+- **Power is limited.** For a true path of .10, mean power ran from .11 (150
+  respondents, reliability near .63) to .67 (800, near .86); a test on error-free
+  states had .26 to .86. For .20 it ran from .28 to over .99.
+- **Small samples.** At 150 respondents, reliability was overestimated by up to
+  .06, which pulled a true path of .50 down to between .45 and .49 and pushed a
+  zero path up by as much as .03.
+- **Not covered.** Stabilized corrections never occurred, so their effect on
+  corrected_p is unknown. The study also says nothing about missing data,
+  non-normal states, other item formats, interactions, curved relations, smooth
+  edges, larger models, or multiplicity.
 
 ## Shadow benchmarks
 

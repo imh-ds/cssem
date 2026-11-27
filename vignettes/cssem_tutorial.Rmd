@@ -106,8 +106,13 @@ coefficient, drawn from the same resamples as the interval. It can't go below
 
 Read it with care. It tests an association, not a causal effect. It holds your
 scores and selected shapes fixed, and it isn't adjusted for testing several
-paths. Its error rate has only been checked in a pilot on simulated scores, not
-through the item-level measurement workflow you ran here. See the
+paths. A [simulation study](../docs/validation-corrected-p.md)
+through the item-level workflow found it rejected a true-zero path 4% to 7% of
+the time at a .05 cutoff, so it leans a little liberal, and it often missed
+small real effects. That study used two predictors, four items per construct,
+complete data, and straight-line paths. It didn't include a manifest covariate
+like `Age` here, or any stabilized correction, so check `eiv_stable` and don't
+assume the same error rate outside those conditions. See the
 [associational structural guide](../docs/associational-structure.md) for the
 details.
 

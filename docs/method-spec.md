@@ -95,9 +95,12 @@ condition on selected shapes unless a workflow explicitly repeats selection.
 With `eiv_bootstrap` above zero, each corrected path also reports a bootstrap
 standard error (`corrected_se`) and a two-sided percentile-bootstrap p-value for
 a zero corrected coefficient (`corrected_p`). The p-value conditions on the
-locked scores and selected shapes and is not adjusted for multiple paths. Its
-calibration evidence is a pilot on simulated scores; it has not been validated
-through the item-level measurement workflow. See [corrected-path
+locked scores and selected shapes and is not adjusted for multiple paths. A
+[calibration study](validation-corrected-p.md) through the item-level workflow
+found type I error of .042 to .073 at nominal .05 for two correlated predictors
+with normal states, four items per construct, complete data, linear paths, and
+150 to 800 respondents. It does not cover stabilized corrections or conditions
+outside that design. See [corrected-path
 p-values](associational-structure.md#p-values-for-corrected-paths).
 
 `cssem_constraint()` declares equal or fixed linear locked-score coefficients,
