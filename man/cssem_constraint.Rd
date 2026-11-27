@@ -44,8 +44,8 @@ any are supplied.
 \item \code{\link{contrast}} reruns \code{\link{associate}} with the
 constraints on each draw. Parameter IDs ending in \code{:corrected} are
 unavailable.
-\item \code{\link{group_comparison}} refits paths within groups \strong{without}
-the constraints, so its estimates and differences need not satisfy them.
+\item \code{\link{group_comparison}} stops, because its within-group refits
+would not apply the constraints.
 }
 }
 \examples{

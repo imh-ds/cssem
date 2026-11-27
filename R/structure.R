@@ -1001,8 +1001,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   `eiv_bootstrap`, information weighting, interactions, and nonlinear
 #'   selected shapes are rejected explicitly. A constrained fit reports the
 #'   constrained coefficient of every edge as `naive_estimate` and no corrected
-#'   estimates, standard errors, or p-values; the causal functions refuse it.
-#'   See [cssem_constraint()] for the full list.
+#'   estimates, standard errors, or p-values; the causal functions and
+#'   [group_comparison()] refuse it. See [cssem_constraint()] for details.
 #' @section Corrected-path p-values:
 #' With `eiv_bootstrap` above zero, `corrected_effects` reports `corrected_se`
 #' (the standard deviation of the bootstrap draws) and `corrected_p`, a

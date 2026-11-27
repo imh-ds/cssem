@@ -124,6 +124,27 @@ test_that("causal functions, causal routing, and reports refuse constrained fits
   expect_s3_class(evidence_report(free, routing = free_routed, causal = indirect), "evidence_report")
 })
 
+test_that("group comparisons refuse constrained fits and still refit unconstrained ones", {
+  n <- 120L; set.seed(23)
+  A <- rnorm(n); B <- .4 * A + rnorm(n); C <- .5 * A + .3 * B + rnorm(n)
+  scores <- data.frame(A = A, B = B, C = C); group <- rep(c("g1", "g2"), length.out = n)
+  fit <- structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),
+    reliability = c(A = .7, B = .7, C = .7), row_ids = seq_len(n)), class = "fit_states")
+  structure <- specify_structure(B ~ linear(A), C ~ linear(A) + linear(B), order = c("A", "B", "C"))
+  constrained <- associate(fit, structure, structural_repeats = 1L, seed = 4L,
+    constraints = cssem_constraint(fixed = c("C~A" = 0)))
+  expect_error(group_comparison(constrained, group, permutations = 0L), "group_comparison\\(\\).*constraints")
+
+  # No constraints, or a declaration that restricts nothing, still compares groups.
+  for (constraints in list(NULL, cssem_constraint())) {
+    association <- associate(fit, structure, structural_repeats = 1L, seed = 4L, constraints = constraints)
+    effects <- group_comparison(association, group, permutations = 0L)$group_effects
+    own <- effects[effects$outcome == "C" & effects$group == "g1", ]
+    expect_equal(own$estimate[match(c("A", "B"), own$predictor)],
+      unname(stats::coef(stats::lm(C ~ A + B, scores[group == "g1", ]))[c("A", "B")]), tolerance = 1e-6)
+  }
+})
+
 test_that("fixed constraints and unsupported settings fail explicitly", {
   n <- 40L; scores <- data.frame(A = seq_len(n) / n, B = seq_len(n)^2 / n)
   fit <- structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),

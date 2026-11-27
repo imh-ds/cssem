@@ -290,9 +290,9 @@ print.cssem_measurement_invariance <- function(x, ...) {
 #' remain explicitly unavailable because one scalar difference is not defined.
 #' Optional label permutations preserve the observed group sizes.
 #'
-#' Within-group refits do not apply an association's [cssem_constraint()], so
-#' for a constrained fit the group estimates and differences need not satisfy
-#' the constraints.
+#' An association fitted with an active [cssem_constraint()] is refused, because
+#' the within-group refits would not apply the constraints. Rerun [associate()]
+#' without constraints to compare groups.
 #'
 #' @param association A [associate()] result.
 #' @param group A column name or group vector aligned to the association input.
@@ -309,6 +309,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   comparison_call <- match.call()
   .preserve_seed()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association object.", call. = FALSE)
+  .refuse_constrained(association, "group_comparison")
   if (length(permutations) != 1L || !is.numeric(permutations) || !is.finite(permutations) ||
       permutations < 0 || permutations != as.integer(permutations)) stop("permutations must be a non-negative whole number.", call. = FALSE)
   if (length(seed) != 1L || !is.numeric(seed) || !is.finite(seed) || seed != as.integer(seed))

@@ -29,8 +29,15 @@
   causal edges for such a fit, and `evidence_report()` stops when causal effects
   are combined with a constrained association. Routing and evidence reports
   without causal effects are unchanged. Rerun `associate()` without constraints
-  for causal estimates. `group_comparison()` still refits paths within groups
-  without the constraints.
+  for causal estimates.
+
+## Group comparisons refuse constrained fits (2026-11-26)
+
+* `group_comparison()` now stops for an association with an active
+  `cssem_constraint()`. It refits each group's paths without the constraints, so
+  a path fixed to zero could show a nonzero estimate in every group.
+  Unconstrained comparisons are unchanged. Rerun `associate()` without
+  constraints to compare groups.
 
 ## P-values for corrected structural paths (2026-11-26)
 

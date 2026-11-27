@@ -198,11 +198,12 @@ Later steps treat a constrained fit as follows:
 | route() | Stops if given causal edges; other statuses are routed |
 | evidence_report() | Works without causal effects; stops if any are supplied |
 | contrast() | Reruns associate() with the constraints on each draw; :corrected IDs are unavailable |
-| group_comparison() | Refits within groups without the constraints, so results need not satisfy them |
+| group_comparison() | Stops with an error |
 
-The causal functions refuse because they estimate their own models from the
-locked scores. Rerun associate() without constraints if you need a causal
-estimand.
+The causal functions and group_comparison() refuse because they fit their own
+models from the locked scores, which would not apply the constraints. Rerun
+associate() without constraints if you need a causal estimand or a group
+comparison.
 
 Use compare_outer() for paired held-out comparison of two completed
 validate_outer() results. Both results must retain identical partitions,
