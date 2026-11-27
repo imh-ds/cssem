@@ -1,5 +1,25 @@
 # cssem (development version)
 
+## Constrained fits no longer report corrected estimates (2026-11-26)
+
+* Fixed `associate()` with an active `cssem_constraint()` still reporting the
+  unconstrained errors-in-variables estimates in `corrected_effects`. A path
+  fixed to zero could therefore show a nonzero headline estimate in
+  `parameter_table()`, and `effect_ledger()`, `evidence_report()`, and routing
+  read the same values. For every edge of a constrained fit, `naive_estimate` is
+  now the constrained coefficient, the corrected and latent-standardized
+  estimates and intervals are `NA`, `eiv_applicable` is `FALSE`, and the
+  correction diagnostics (including the `structural_eiv` rows of
+  `numerical_diagnostics()`) are `NA` with a message saying the correction is
+  disabled. `parameter_table()` gives the same reason. Rerun `associate()` to
+  correct results from a constrained fit made with an earlier version.
+* Fixed `indirect_effect()` applying the same unconstrained correction to a
+  constrained association, which could report a nonzero effect through a path
+  fixed to zero. It now reports naive effects from the constrained coefficients.
+  `eiv_bootstrap` above zero is now an error for constrained associations,
+  because resamples were refit without the constraints. `causal_effect()` and
+  `causal_indirect_effect()` do not apply constraints yet.
+
 ## Study-specific simulation workflow (2026-09-23)
 
 * Added `study_spec()`, `simulate_study()`, and `summarize_study()` for

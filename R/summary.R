@@ -212,7 +212,8 @@ parameter_table.cssem_association <- function(x, ...) {
         shape %in% c("monotone_increasing", "monotone_decreasing")))
       "This selected nonlinear edge is represented by a fitted curve; no single scalar coefficient is defined." else NULL
     reason <- if (categorical && is.finite(estimate))
-      "Categorical EIV correction is unsupported; the maximum-likelihood coefficient is reported." else if (!is.null(smooth_reason)) smooth_reason else if (is.finite(estimate) && !use_corrected && !is.finite(corrected))
+      "Categorical EIV correction is unsupported; the maximum-likelihood coefficient is reported." else if (!is.null(smooth_reason)) smooth_reason else if (is.finite(estimate) && isTRUE(x$constraints$active))
+      "Constrained locked-score estimate reported; EIV correction is disabled for constrained fits." else if (is.finite(estimate) && !use_corrected && !is.finite(corrected))
       "Naive estimate reported; corrected estimate is unavailable because the required reliability is unavailable." else if (is.finite(estimate))
       "" else "No scalar estimate is available for this selected edge."
     basis <- if (categorical && is.finite(estimate)) "maximum_likelihood" else if (use_corrected) "corrected_eiv" else if (is.finite(estimate)) "naive" else "unavailable"

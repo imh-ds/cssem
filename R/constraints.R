@@ -89,12 +89,21 @@ cssem_constraint <- function(equal = list(), fixed = numeric()) {
   list(models = models, diagnostics = diagnostics, declarations = constraints)
 }
 
+# Replace one outcome's .corrected_effects() rows with the constrained
+# locked-score coefficients. Everything derived from the unconstrained
+# errors-in-variables fit is blanked, including the diagnostics that
+# .structural_numerical_diagnostics() reads from this table. eiv_n and the
+# reliabilities still describe the data, so they are kept.
 .constraint_effect_rows <- function(rows, model) {
+  unavailable <- c("corrected_estimate", "corrected_ci_low", "corrected_ci_high",
+    "latent_standardized_estimate", "latent_standardized_ci_low", "latent_standardized_ci_high",
+    "eiv_stable", "eiv_rank", "eiv_condition_number", "eiv_corrected_condition_number", "eiv_singular",
+    "correction_shrink", "correction_strength", "reliability_floor_applied")
   for (predictor in names(model$shapes)) {
-    index <- which(rows$predictor == predictor & is.na(rows$x))
+    index <- which(rows$predictor == predictor)
     if (length(index) && identical(model$shapes[[predictor]], "linear")) {
       rows$naive_estimate[index] <- model$coefficient[model$maps[[predictor]]][1L]
-      rows$corrected_estimate[index] <- NA_real_; rows$corrected_ci_low[index] <- NA_real_; rows$corrected_ci_high[index] <- NA_real_
+      rows[index, unavailable] <- NA
       rows$eiv_applicable[index] <- FALSE; rows$eiv_diagnostic[index] <- "EIV correction disabled for constrained locked-score estimates."
     }
   }

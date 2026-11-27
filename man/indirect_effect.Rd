@@ -64,6 +64,10 @@ effect that measurement error attenuates (the bias is largest for indirect
 effects, which compound error across paths). Any path through a smooth edge is
 reported without disattenuation. The decomposition is associational: it
 requires the structure's declared temporal order and makes no causal claim.
+
+For an association fitted with an active \code{\link[=cssem_constraint]{cssem_constraint()}}, only naive
+effects from the constrained coefficients are reported: \code{disattenuate} has no
+effect, and \code{eiv_bootstrap} must be zero.
 }
 \examples{
 # association <- associate(fit, structure)

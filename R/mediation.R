@@ -372,6 +372,10 @@
 #' reported without disattenuation. The decomposition is associational: it
 #' requires the structure's declared temporal order and makes no causal claim.
 #'
+#' For an association fitted with an active [cssem_constraint()], only naive
+#' effects from the constrained coefficients are reported: `disattenuate` has no
+#' effect, and `eiv_bootstrap` must be zero.
+#'
 #' @param association A `cssem_association` from [associate()].
 #' @param x Name of the locked predictor construct.
 #' @param y Name of the locked outcome construct.
@@ -409,8 +413,13 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
 
+  # The errors-in-variables correction and the bootstrap both refit the outcome
+  # models without constraints, which would move a constrained path.
+  constrained <- isTRUE(association$constraints$active)
+  if (constrained && eiv_bootstrap > 0L)
+    stop("indirect_effect() cannot bootstrap a constrained association because resamples would be refit without the constraints; use eiv_bootstrap = 0.", call. = FALSE)
   reliability <- NULL
-  if (isTRUE(disattenuate)) {
+  if (isTRUE(disattenuate) && !constrained) {
     reliability <- association$reliability
     if (is.null(reliability) || all(is.na(reliability))) reliability <- NULL
   }
@@ -471,7 +480,9 @@ print.indirect_effect <- function(x, ...) {
   paths <- nrow(x$path_specific)
   cat(sprintf("CS-SEM associational mediation: %s -> %s  (n = %d, %d mediating path%s)\n",
     x$x, x$y, x$n, paths, if (paths == 1L) "" else "s"))
-  basis <- if (isTRUE(x$disattenuated)) "disattenuated (errors-in-variables)" else "naive (not disattenuated)"
+  basis <- if (isTRUE(x$disattenuated)) "disattenuated (errors-in-variables)" else
+    if (isTRUE(x$association$constraints$active)) "naive (EIV correction disabled for constrained fits)" else
+      "naive (not disattenuated)"
   intervals <- if (x$bootstrap > 0L) sprintf("; 95%% bootstrap intervals (%d resamples)", x$bootstrap) else ""
   cat("Effects are ", basis, intervals, ".\n\n", sep = "")
   format_effect <- function(effect, low, high) if (is.na(low)) sprintf("% .3f", effect) else
