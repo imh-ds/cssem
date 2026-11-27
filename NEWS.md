@@ -55,6 +55,14 @@
   `"fixed_by_constraint"`. Recompute intervals from constrained fits made with
   an earlier version. Unconstrained contrasts are unchanged.
 
+## Unavailable group contrasts report no null interval (2026-11-27)
+
+* Fixed `group_comparison()` reporting `null_low` and `null_high` of 0 for an
+  unavailable unconstrained contrast, such as a smooth edge or a group too small
+  to fit, when `permutations` was above zero. Both are now `NA`, as they already
+  were for constrained associations and with no permutations. Available
+  contrasts are unchanged.
+
 ## P-values for corrected structural paths (2026-11-26)
 
 * `associate()` now reports `corrected_se` and `corrected_p` in

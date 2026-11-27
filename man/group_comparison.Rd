@@ -21,7 +21,8 @@ Refits the association's selected structural shapes within groups using the
 pooled locked construct scores. Linear and product edges receive scalar,
 reference-directed contrasts. Nonlinear edges remain explicitly unavailable
 when a single scalar contrast is not defined. Permutation p-values are
-label-randomization diagnostics, not causal interaction tests.
+label-randomization diagnostics, not causal interaction tests. An unavailable
+contrast has \code{NA} for its difference, null interval, and p-value.
 }
 \section{Constrained associations}{
 For an association fitted with an active \code{\link{cssem_constraint}}, the

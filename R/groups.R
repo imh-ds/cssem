@@ -384,6 +384,8 @@ print.cssem_measurement_invariance <- function(x, ...) {
 #' remain explicitly unavailable because one scalar difference is not defined.
 #' Optional label permutations preserve the observed group sizes. Permutation
 #' p-values are label-randomization diagnostics, not causal interaction tests.
+#' An unavailable contrast has `NA` for its difference, null interval, and
+#' p-value.
 #'
 #' @section Constrained associations:
 #' For an association fitted with an active [cssem_constraint()], the
@@ -452,7 +454,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
         function(x) all(is.finite(x)))
       labels_pair <- resolved$values[complete]; scores_pair <- association$scores[complete, , drop = FALSE]
       observed <- .group_edge_difference(scores_pair, labels_pair, outcome, predictor, shapes[[outcome]], target, reference)
-      null <- numeric(as.integer(permutations))
+      null <- rep(NA_real_, as.integer(permutations))
       if (isTRUE(observed[["available"]]) && permutations > 0L && length(unique(labels_pair)) == 2L) {
         for (b in seq_len(as.integer(permutations))) {
           permuted <- sample(labels_pair, length(labels_pair), replace = FALSE)

@@ -114,6 +114,30 @@ test_that("multi-predictor group contrasts use the same adjusted estimator", {
   expect_equal(rows$difference, rows$estimate - rows$reference_estimate, tolerance = 1e-10)
 })
 
+test_that("unavailable group contrasts report no null interval or p-value", {
+  n <- 120L; set.seed(31)
+  A <- rnorm(n); B <- .4 * A + rnorm(n); C <- .5 * A + .3 * B + rnorm(n)
+  fit <- structure(list(locked_scores = data.frame(A = A, B = B, C = C), folds = rep(1:4, length.out = n),
+    reliability = c(A = .7, B = .7, C = .7), row_ids = seq_len(n)), class = "fit_states")
+  # One smooth edge, and one group too small to fit either outcome.
+  association <- associate(fit, specify_structure(B ~ linear(A), C ~ smooth(A) + linear(B), order = c("A", "B", "C")),
+    structural_repeats = 1L, seed = 4L,
+    fixed_shapes = list(B = c(A = "linear"), C = c(A = "smooth_df3", B = "linear")))
+  group <- rep(c("g1", "g2"), length.out = n); group[1:3] <- "tiny"
+  expect_warning(out <- group_comparison(association, group, reference = "g1", permutations = 9L, seed = 7L),
+    "below min_group_size")
+
+  contrasts <- out$contrasts
+  unavailable <- contrasts[!contrasts$available, ]
+  expect_true(any(unavailable$group == "tiny"))
+  expect_true(any(unavailable$group == "g2" & unavailable$shape == "smooth_df3"))
+  for (column in c("difference", "null_low", "null_high", "p_value"))
+    expect_true(all(is.na(unavailable[[column]])), info = column)
+  available <- contrasts[contrasts$available, ]
+  expect_gt(nrow(available), 0L)
+  expect_true(all(is.finite(available$null_low) & is.finite(available$null_high) & is.finite(available$p_value)))
+})
+
 test_that("group comparison rejects invalid references and preserves the RNG stream", {
   d <- simulate_states(n = 60, missing = 0, seed = 104)
   d$group <- rep(c("A", "B"), each = 30)
