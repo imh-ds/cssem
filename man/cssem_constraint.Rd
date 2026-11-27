@@ -48,6 +48,8 @@ unavailable.
 including every permutation draw. Equality-linked paths share one value per
 group, which may differ between groups; fixed paths have no contrast. Its
 permutation p-values are label-randomization diagnostics.
+\item \code{\link{marginal_contrast}} refits each bootstrap replicate under the
+constraints. A fixed path has no interval.
 }
 }
 \examples{

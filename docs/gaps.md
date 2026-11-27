@@ -780,6 +780,8 @@ associational quantities. They report no errors-in-variables corrections,
 `indirect_effect()` decomposes them on the naive coefficients, and the causal
 functions refuse them. `group_comparison()` applies the constraints within each
 group, with label-randomization diagnostics that are not yet calibrated.
+`marginal_contrast()` refits bootstrap replicates under the constraints and
+reports no interval for a fixed path; those intervals are not yet calibrated.
 
 **Tracking commits:** `5082f19`, `4390942`, `90ce50f`, `8603b88`, `f1efc1f`, `b4b7cde`, `99907ea`.
 

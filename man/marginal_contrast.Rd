@@ -31,6 +31,13 @@ on the locked scores and fixed predictor specification. With explicit
 The result retains bootstrap draws, the successful replicate count, failure
 count, confidence level, and interval status. Intervals are marked unavailable
 when fewer than \code{max(5, ceiling(reps / 2))} replicates succeed.
+
+For an association with active \code{\link{cssem_constraint}} declarations,
+every bootstrap replicate refits all structural equations on the resampled rows
+under the constraints. A replicate whose constrained system cannot be solved
+counts as a failure; it is never refit without the constraints. A fixed path has
+the contrast implied by its declared value, is not resampled, and has no
+interval (\code{interval_status} is \code{"fixed_by_constraint"}).
 }
 \value{
 A \code{cssem_marginal_contrast} object containing a contrast data frame,

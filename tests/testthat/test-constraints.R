@@ -272,6 +272,84 @@ test_that("unconstrained group comparisons refit each group without constraint c
   }
 })
 
+# Bootstrap draws of `statistic(resample)` under marginal_contrast()'s seed.
+bootstrap_by_hand <- function(scores, reps, seed, statistic) {
+  set.seed(seed)
+  vapply(seq_len(reps), function(b)
+    statistic(scores[sample.int(nrow(scores), nrow(scores), replace = TRUE), ]), numeric(1))
+}
+
+test_that("marginal contrast replicates are refit under the constraints", {
+  data <- group_constraint_fit()
+  association <- group_constraint_association(data$fit, cssem_constraint(equal = list(c("B~A", "C~A"))))
+  values <- c(-1, 1.5)
+  contrast_for <- function(outcome, predictor, ...)
+    marginal_contrast(association, outcome, predictor, values, reps = 49L, level = .90, seed = 9L, ...)
+
+  for (edge in c("B~A", "C~A", "C~B")) {
+    parts <- strsplit(edge, "~", fixed = TRUE)[[1L]]
+    result <- contrast_for(parts[[1L]], parts[[2L]])
+    draws <- bootstrap_by_hand(data$scores, 49L, 9L, function(d) 2.5 * solve_shared_slope(d)[[edge]])
+    expect_equal(unname(result$draws[, "expected"]), draws, tolerance = 1e-8, info = edge)
+    expect_equal(result$contrast$estimate, 2.5 * solve_shared_slope(data$scores)[[edge]],
+      tolerance = 1e-8, info = edge)
+    expect_equal(c(result$contrast$estimate_ci_low, result$contrast$estimate_ci_high),
+      unname(stats::quantile(draws, c(.05, .95))), tolerance = 1e-8, info = edge)
+    expect_equal(result$interval_status, "available")
+    expect_equal(result$successful_replicates, 49L)
+  }
+  # Supplying rows to average over changes nothing for a linear contrast.
+  expect_equal(contrast_for("C", "A", newdata = data$scores[1:10, ])$draws,
+    contrast_for("C", "A")$draws, tolerance = 1e-8)
+})
+
+test_that("a fixed path has its declared marginal contrast and no interval", {
+  data <- group_constraint_fit()
+  association <- group_constraint_association(data$fit, cssem_constraint(fixed = c("C~A" = .2)))
+  fixed <- marginal_contrast(association, "C", "A", c(-1, 1.5), reps = 49L, seed = 9L)
+  expect_identical(fixed$contrast$estimate, .2 * 2.5)
+  expect_true(is.na(fixed$contrast$estimate_ci_low) && is.na(fixed$contrast$estimate_ci_high))
+  expect_equal(fixed$interval_status, "fixed_by_constraint")
+  expect_match(fixed$contrast$interval_method, "fixed by a constraint")
+  expect_equal(nrow(fixed$draws), 0L)
+  expect_equal(c(fixed$contrast$interval_reps, fixed$successful_replicates, fixed$failure_count), c(49L, 0L, 0L))
+  expect_equal(marginal_contrast(association, "C", "A", c(-1, 1.5))$interval_status, "not_requested")
+
+  # A free path in the same equation is refit with the fixed value held.
+  free <- marginal_contrast(association, "C", "B", c(0, 1), reps = 49L, seed = 9L)
+  draws <- bootstrap_by_hand(data$scores, 49L, 9L, function(d)
+    unname(stats::coef(stats::lm(I(C - .2 * A) ~ B, d))[["B"]]))
+  expect_equal(unname(free$draws[, "expected"]), draws, tolerance = 1e-8)
+  expect_equal(free$interval_status, "available")
+})
+
+test_that("marginal contrast replicates that cannot be solved count as failures", {
+  data <- group_constraint_fit(80L)
+  # Two rows carry D, so some resamples have no variation in D.
+  D <- numeric(80L); D[1:2] <- 1
+  data$scores$D <- D; data$fit$locked_scores$D <- D; data$fit$reliability <- c(data$fit$reliability, D = .7)
+  association <- associate(data$fit,
+    specify_structure(B ~ linear(A), C ~ linear(A) + linear(D), order = c("D", "A", "B", "C")),
+    structural_repeats = 1L, seed = 4L, constraints = cssem_constraint(equal = list(c("B~A", "C~A"))))
+  result <- marginal_contrast(association, "C", "D", c(0, 1), reps = 199L, seed = 9L)
+  solvable <- bootstrap_by_hand(data$scores, 199L, 9L, function(d) as.numeric(stats::var(d$D) > 0))
+  expect_gt(sum(solvable), 0); expect_lt(sum(solvable), 199)
+  expect_equal(result$successful_replicates, sum(solvable))
+  expect_equal(result$failure_count, 199 - sum(solvable))
+  expect_equal(is.finite(unname(result$draws[, "expected"])), solvable == 1)
+})
+
+test_that("unconstrained marginal contrasts refit only the requested outcome", {
+  data <- group_constraint_fit()
+  draws <- bootstrap_by_hand(data$scores, 49L, 9L, function(d)
+    unname(stats::coef(stats::lm(C ~ A + B, d))[["A"]]))
+  for (constraints in list(NULL, cssem_constraint())) {
+    result <- marginal_contrast(group_constraint_association(data$fit, constraints), "C", "A", c(0, 1),
+      reps = 49L, seed = 9L)
+    expect_equal(unname(result$draws[, "expected"]), draws, tolerance = 1e-6)
+  }
+})
+
 test_that("fixed constraints and unsupported settings fail explicitly", {
   n <- 40L; scores <- data.frame(A = seq_len(n) / n, B = seq_len(n)^2 / n)
   fit <- structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),

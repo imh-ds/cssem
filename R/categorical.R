@@ -5,6 +5,13 @@
 #' For categorical outcomes the returned table includes one contrast per
 #' declared category; `estimate` is the expected-category contrast.
 #'
+#' For an association with active [cssem_constraint()] declarations, every
+#' bootstrap replicate refits all structural equations on the resampled rows
+#' under the constraints. A replicate whose constrained system cannot be solved
+#' counts as a failure; it is never refit without the constraints. A fixed path
+#' has the contrast implied by its declared value, is not resampled, and has no
+#' interval (`interval_status` is `"fixed_by_constraint"`).
+#'
 #' @param association A `cssem_association` object.
 #' @param outcome A declared structural outcome.
 #' @param predictor A main-effect predictor of `outcome`.
@@ -58,17 +65,26 @@ marginal_contrast <- function(association, outcome, predictor, values,
   point <- evaluate(model, data)
   expected <- unname(point[["expected"]])
   probabilities <- if (family$family == "gaussian") NULL else point[-1L]
-  draws <- matrix(NA_real_, nrow = reps,
+  constrained <- isTRUE(association$constraints$active)
+  edge <- paste(outcome, predictor, sep = "~")
+  # A fixed path's contrast is set by its declaration, so there is nothing to
+  # resample.
+  fixed_path <- constrained && edge %in% names(association$constraints$fixed)
+  if (fixed_path)
+    expected <- unname(association$constraints$fixed[[edge]]) * (values[[2L]] - values[[1L]])
+  resamples <- if (fixed_path) 0L else reps
+  draws <- matrix(NA_real_, nrow = resamples,
     ncol = if (is.null(probabilities)) 1L else length(probabilities) + 1L,
     dimnames = list(NULL, c("expected", names(probabilities))))
-  if (reps > 0L) {
+  if (resamples > 0L) {
     set.seed(seed)
     training <- association$scores
-    for (b in seq_len(reps)) {
+    for (b in seq_len(resamples)) {
       indices <- sample.int(nrow(training), nrow(training), replace = TRUE)
       bootstrap <- tryCatch({
-        sample_model <- .fit_shape_model(training[indices, , drop = FALSE], outcome,
-          model$shapes, family)
+        sample_rows <- training[indices, , drop = FALSE]
+        sample_model <- if (constrained) .constrained_refit(association, sample_rows)[[outcome]] else
+          .fit_shape_model(sample_rows, outcome, model$shapes, family)
         if (any(!is.finite(sample_model$coefficient))) NULL else {
           target_data <- if (is.null(newdata)) training[indices, , drop = FALSE] else data
           statistic <- evaluate(sample_model, target_data)
@@ -78,11 +94,11 @@ marginal_contrast <- function(association, outcome, predictor, values,
       if (!is.null(bootstrap)) draws[b, ] <- bootstrap
     }
   }
-  valid_draw <- if (reps) apply(draws, 1L, function(x) all(is.finite(x))) else logical()
+  valid_draw <- if (resamples) apply(draws, 1L, function(x) all(is.finite(x))) else logical()
   successful <- sum(valid_draw)
   minimum_success <- max(5L, ceiling(reps / 2))
-  interval_status <- if (!reps) "not_requested" else if (successful < minimum_success)
-    "insufficient_successful_replicates" else "available"
+  interval_status <- if (!reps) "not_requested" else if (fixed_path) "fixed_by_constraint" else
+    if (successful < minimum_success) "insufficient_successful_replicates" else "available"
   if (interval_status == "available") {
     limits <- t(apply(draws[valid_draw, , drop = FALSE], 2L, stats::quantile,
       probs = c((1 - level) / 2, (1 + level) / 2), names = FALSE))
@@ -93,7 +109,9 @@ marginal_contrast <- function(association, outcome, predictor, values,
       dimnames = list(colnames(draws), c("lower", "upper")))
   }
   interval_method <- if (interval_status == "available") "percentile pairs bootstrap" else
-    if (interval_status == "not_requested") "not requested" else "unavailable (too few successful bootstrap replicates)"
+    if (interval_status == "not_requested") "not requested" else
+    if (interval_status == "fixed_by_constraint") "unavailable (path is fixed by a constraint)" else
+    "unavailable (too few successful bootstrap replicates)"
   if (family$family != "gaussian") {
     result <- data.frame(outcome = outcome, predictor = predictor, category = names(probabilities),
       estimate = rep(expected, length(probabilities)), probability_contrast = unname(probabilities),
@@ -116,7 +134,7 @@ marginal_contrast <- function(association, outcome, predictor, values,
   }
   output <- structure(list(contrast = result, family = family, outcome = outcome,
     predictor = predictor, values = values, draws = draws,
-    successful_replicates = successful, failure_count = reps - successful,
+    successful_replicates = successful, failure_count = resamples - successful,
     level = level, seed = seed, interval_status = interval_status),
     class = c("cssem_marginal_contrast", "list"))
   association_provenance <- association$provenance_record

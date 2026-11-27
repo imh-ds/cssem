@@ -107,8 +107,9 @@ errors-in-variables corrected estimates, standard errors, or p-values.
 `causal_effect()`, `causal_indirect_effect()`, and causal routing refuse it.
 `group_comparison()` applies the constraints within each group, so an
 equality-linked value may differ between groups and a fixed path has no
-contrast; its permutation p-values are label-randomization diagnostics. See
-[contrasts and constrained
+contrast; its permutation p-values are label-randomization diagnostics.
+`marginal_contrast()` bootstrap replicates are refit under the constraints, and
+a fixed path has no interval. See [contrasts and constrained
 paths](associational-structure.md#contrasts-and-constrained-paths).
 
 The package also provides separately named associational indirect effects,

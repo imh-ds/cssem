@@ -199,6 +199,7 @@ Later steps treat a constrained fit as follows:
 | evidence_report() | Works without causal effects; stops if any are supplied |
 | contrast() | Reruns associate() with the constraints on each draw; :corrected IDs are unavailable |
 | group_comparison() | Applies the constraints within each group; fixed paths have no contrast |
+| marginal_contrast() | Refits each bootstrap replicate under the constraints; fixed paths have no interval |
 
 The causal functions refuse because they estimate their own models from the
 locked scores. Rerun associate() without constraints if you need a causal
@@ -224,6 +225,18 @@ least squares on its own rows:
 Permutation p-values are label-randomization diagnostics, not causal
 interaction tests, and they have not been calibrated for constrained
 comparisons.
+
+marginal_contrast() with reps above zero refits every structural equation on
+each resample under the constraints, because an equality constraint can link
+outcomes:
+
+    marginal_contrast(constrained, "Loyalty", "Trust", values = c(-1, 1), reps = 999)
+
+A replicate that cannot be solved counts as a failure; it is never refit
+without the constraints. A fixed path has the contrast implied by its declared
+value, is not resampled, and has no interval, with interval_status
+"fixed_by_constraint". Intervals for constrained fits condition on the locked
+scores and have not been calibrated.
 
 Use compare_outer() for paired held-out comparison of two completed
 validate_outer() results. Both results must retain identical partitions,

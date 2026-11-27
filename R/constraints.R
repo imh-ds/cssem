@@ -46,6 +46,8 @@
 #'     including every permutation draw. Equality-linked paths share one value
 #'     per group, which may differ between groups; fixed paths have no contrast.
 #'     Its permutation p-values are label-randomization diagnostics.
+#'   \item [marginal_contrast()] refits each bootstrap replicate under the
+#'     constraints. A fixed path has no interval.
 #' }
 #'
 #' @param equal A list of character edge groups constrained to have equal
@@ -127,6 +129,15 @@ cssem_constraint <- function(equal = list(), fixed = numeric()) {
     condition_number = tryCatch(kappa(kkt), error = function(e) NA_real_), restriction_rank = qr(R)$rank,
     restrictions = nrow(R), status = "solved", limitation = "locked-score linear associational constraints; no EIV, weighting, measurement equality, or nonlinear support")
   list(models = models, diagnostics = diagnostics, declarations = constraints)
+}
+
+# Refit every structural equation on `rows` under the association's constraints.
+# Equality constraints can link outcomes, so one outcome cannot be refit alone.
+.constrained_refit <- function(association, rows) {
+  declared <- association$full_models
+  models <- stats::setNames(lapply(names(declared), function(outcome)
+    .fit_shape_model(rows, outcome, declared[[outcome]]$shapes)), names(declared))
+  .constraint_apply(models, rows, association$constraints)$models
 }
 
 # The causal estimators fit their own adjusted or errors-in-variables models

@@ -44,6 +44,17 @@
   `constraint` column and `successful_permutations`. Permutation p-values remain
   label-randomization diagnostics. Unconstrained comparisons are unchanged.
 
+## Marginal contrast intervals apply constraints (2026-11-27)
+
+* Fixed `marginal_contrast()` with `reps` above zero refitting bootstrap
+  replicates without an association's active `cssem_constraint()`. The interval
+  described the unconstrained model, so it could exclude the reported estimate
+  and could be nonzero for a path fixed to zero. Every replicate now refits all
+  structural equations under the constraints. A fixed path has the contrast
+  implied by its declared value and no interval, with `interval_status`
+  `"fixed_by_constraint"`. Recompute intervals from constrained fits made with
+  an earlier version. Unconstrained contrasts are unchanged.
+
 ## P-values for corrected structural paths (2026-11-26)
 
 * `associate()` now reports `corrected_se` and `corrected_p` in
