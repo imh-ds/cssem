@@ -89,6 +89,15 @@ cssem_constraint <- function(equal = list(), fixed = numeric()) {
   list(models = models, diagnostics = diagnostics, declarations = constraints)
 }
 
+# The causal estimators fit their own adjusted or errors-in-variables models
+# from the locked scores, none of which applies the declared constraints.
+.refuse_constrained <- function(association, caller) {
+  if (isTRUE(association$constraints$active))
+    stop(sprintf(paste("%s() does not support an association with active constraints: it would estimate",
+      "effects without applying them. Rerun associate() without constraints for causal estimates."), caller),
+      call. = FALSE)
+}
+
 # Replace one outcome's .corrected_effects() rows with the constrained
 # locked-score coefficients. Everything derived from the unconstrained
 # errors-in-variables fit is blanked, including the diagnostics that

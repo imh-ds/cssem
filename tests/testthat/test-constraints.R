@@ -83,6 +83,47 @@ test_that("indirect effects from constrained fits are naive and respect the cons
   expect_error(indirect_effect(association, "A", "C", eiv_bootstrap = 20L), "constrained")
 })
 
+test_that("causal functions, causal routing, and reports refuse constrained fits", {
+  n <- 120L; set.seed(23)
+  W <- rnorm(n); A <- .4 * W + rnorm(n); B <- .4 * A + .3 * W + rnorm(n); C <- .5 * A + .3 * B + .3 * W + rnorm(n)
+  fit <- structure(list(locked_scores = data.frame(W = W, A = A, B = B, C = C),
+    folds = rep(1:4, length.out = n), reliability = c(W = .7, A = .7, B = .7, C = .7)), class = "fit_states")
+  order <- c("W", "A", "B", "C")
+  structure <- specify_structure(B ~ linear(W) + linear(A), C ~ linear(W) + linear(A) + linear(B), order = order)
+  free <- associate(fit, structure, structural_repeats = 1L, seed = 4L)
+  constrained <- associate(fit, structure, structural_repeats = 1L, seed = 4L,
+    constraints = cssem_constraint(fixed = c("C~A" = 0)))
+
+  expect_error(causal_effect(constrained, "A", "C"), "causal_effect\\(\\).*constrain")
+  for (estimand in c("adjusted_linear", "adjusted_dml", "adjusted_ame"))
+    expect_error(causal_effect(constrained, "A", "C", adjust = "W", estimand = estimand,
+      temporal_order = order), "constrain", info = estimand)
+  expect_error(causal_indirect_effect(constrained, "A", "C", adjust = "W"),
+    "causal_indirect_effect\\(\\).*constrain")
+  edge <- causal_edge("A", "C", adjust = "W")
+  expect_error(route(constrained, causal = list(edge), temporal_order = order), "constrain")
+
+  routed <- route(constrained)
+  rows <- constrained$corrected_effects
+  expect_equal(routed$table$effect[match(paste(rows$predictor, rows$outcome),
+    sub("→", " ", routed$table$path))], rows$naive_estimate, tolerance = 1e-10)
+  report <- evidence_report(constrained, routing = routed)
+  expect_equal(report$effects$estimate[report$effects$path == "A→C"], 0, tolerance = 1e-10)
+  expect_null(report$causal_claims)
+
+  # Causal results from another association must not enter a constrained report.
+  free_routed <- route(free, causal = list(edge), temporal_order = order)
+  direct <- causal_effect(free, "A", "C", adjust = "W", temporal_order = order)
+  indirect <- causal_indirect_effect(free, "A", "C", adjust = "W", temporal_order = order)
+  expect_error(evidence_report(constrained, routing = free_routed), "constrain")
+  expect_error(evidence_report(constrained, causal = list(direct)), "constrain")
+  expect_error(evidence_report(constrained, causal = indirect), "constrain")
+  # Nor may a causal object that was estimated on a constrained fit by an earlier version.
+  stale <- direct; stale$association <- constrained
+  expect_error(evidence_report(free, causal = stale), "constrain")
+  expect_s3_class(evidence_report(free, routing = free_routed, causal = indirect), "evidence_report")
+})
+
 test_that("fixed constraints and unsupported settings fail explicitly", {
   n <- 40L; scores <- data.frame(A = seq_len(n) / n, B = seq_len(n)^2 / n)
   fit <- structure(list(locked_scores = scores, folds = rep(1:4, length.out = n),

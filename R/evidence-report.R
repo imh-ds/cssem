@@ -171,6 +171,13 @@ evidence_report <- function(association, fit = NULL, routing = NULL, causal = li
   if (inherits(causal, c("causal_effect", "causal_indirect_effect"))) causal <- list(causal)
   if (length(causal) && !all(vapply(causal, inherits, logical(1), "causal_effect") | vapply(causal, inherits, logical(1), "causal_indirect_effect")))
     stop("causal must be a list of causal_effect or causal_indirect_effect objects.", call. = FALSE)
+  # Causal estimates never apply constraints, so none may sit beside a
+  # constrained fit, whether computed on another association or saved from a
+  # version that still estimated them on a constrained one.
+  claims <- c(routing$causal_effects, causal)
+  if (length(claims) && (isTRUE(association$constraints$active) ||
+      any(vapply(claims, function(effect) isTRUE(effect$association$constraints$active), logical(1)))))
+    stop("evidence_report() cannot report causal effects with a constrained association: causal estimates do not apply the constraints. Omit the causal effects and causal routed edges, or use unconstrained associations.", call. = FALSE)
 
   result <- structure(list(
     constructs = if (!is.null(fit)) .evidence_constructs(fit) else NULL,
