@@ -14,8 +14,11 @@ size, uncertainty method, and an explicit availability reason. Measurement
 fits expose encoder parameters; structural and effect objects expose the
 reported edge or effect table. Categorical structural coefficients include
 likelihood-based standard errors and Wald intervals in family-appropriate
-units. Missing standard errors and intervals remain missing rather than being
-inferred from marginal intervals.
+units. For errors-in-variables corrected structural edges, \code{se} and
+\code{p_value} come from the \code{eiv_bootstrap} draws of
+\code{\link{associate}} and are \code{NA} otherwise; \code{p_value} is
+\code{NA} for every other kind of row. Missing standard errors and intervals
+remain missing rather than being inferred from marginal intervals.
 }
 \value{
 A data frame with stable estimate and availability columns.

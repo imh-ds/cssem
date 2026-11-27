@@ -1,5 +1,19 @@
 # cssem (development version)
 
+## P-values for corrected structural paths (2026-11-26)
+
+* `associate()` now reports `corrected_se` and `corrected_p` in
+  `corrected_effects` and `effect_ledger()` when `eiv_bootstrap` is above zero;
+  `parameter_table()` carries them as `se` and a new `p_value` column. The
+  p-value is a two-sided percentile-bootstrap test of a zero corrected
+  coefficient, computed from the same draws as the existing interval, so
+  estimates and intervals are unchanged. Draws are not retained on older
+  objects: rerun `associate()` to obtain the new columns.
+* The test is conditional on the locked scores and selected shapes and is not
+  adjusted for multiple paths. A score-level pilot rejected a true-zero path at
+  .048 to .064 for a nominal .05; the item-level workflow is not yet validated.
+  See `docs/associational-structure.md`.
+
 ## Study-specific simulation workflow (2026-09-23)
 
 * Added `study_spec()`, `simulate_study()`, and `summarize_study()` for
