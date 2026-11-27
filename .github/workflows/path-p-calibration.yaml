@@ -1,0 +1,127 @@
+name: Corrected-path p-value calibration
+
+# Item-level calibration of associate()'s corrected_p
+# (tools/validation/path-p-item-calibration.R).
+#
+# A pushed `eiv-p-sim-smoke-*` tag runs replications 1-4 of every design and
+# applies the timing gate; `eiv-p-sim-full-*` runs the whole study. Each shard
+# uploads one file per replication (result rows, locked scores and posterior
+# SDs). "Re-run failed jobs" restores a shard's earlier files and computes only
+# what is missing.
+
+on:
+  push:
+    tags: ['eiv-p-sim-*']
+  workflow_dispatch:
+    inputs:
+      tier:
+        description: "smoke or full"
+        required: true
+        default: "smoke"
+
+env:
+  OMP_NUM_THREADS: "1"
+  OPENBLAS_NUM_THREADS: "1"
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    outputs:
+      tier: ${{ steps.set.outputs.tier }}
+      shards: ${{ steps.set.outputs.shards }}
+      count: ${{ steps.set.outputs.count }}
+    steps:
+      - id: set
+        env:
+          REQUESTED: ${{ github.event.inputs.tier || github.ref_name }}
+        run: |
+          case "$REQUESTED" in
+            *smoke*) tier=smoke; count=4 ;;
+            *full*) tier=full; count=120 ;;
+            *) echo "Tag or input must name smoke or full: $REQUESTED"; exit 1 ;;
+          esac
+          echo "tier=$tier" >> "$GITHUB_OUTPUT"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+          echo "shards=[$(seq -s, 1 $count)]" >> "$GITHUB_OUTPUT"
+
+  run:
+    name: ${{ needs.plan.outputs.tier }} shard ${{ matrix.shard }}
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.6.0'
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+      - name: Install cssem
+        run: R CMD INSTALL --no-multiarch .
+      - name: Check design assumptions
+        if: needs.plan.outputs.tier == 'smoke' && matrix.shard == 1
+        run: Rscript tools/validation/path-p-item-calibration.R --mode=check
+      - name: Restore files from an earlier attempt
+        if: github.run_attempt > 1
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: eiv-p-${{ needs.plan.outputs.tier }}-shard-${{ matrix.shard }}
+          path: eiv-p-out
+      - name: Run shard
+        run: >-
+          Rscript tools/validation/path-p-item-calibration.R --mode=run
+          --tier=${{ needs.plan.outputs.tier }}
+          --shard=${{ matrix.shard }} --shards=${{ needs.plan.outputs.count }}
+          --workers=4 --budget-min=300 --outdir=eiv-p-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eiv-p-${{ needs.plan.outputs.tier }}-shard-${{ matrix.shard }}
+          path: eiv-p-out/
+          overwrite: true
+          retention-days: 90
+
+  combine:
+    name: combine ${{ needs.plan.outputs.tier }}
+    needs: [plan, run]
+    if: always() && needs.plan.result == 'success'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: '4.6.0'
+          use-public-rspm: true
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"hard"'
+      - name: Install cssem
+        run: R CMD INSTALL --no-multiarch .
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: eiv-p-${{ needs.plan.outputs.tier }}-shard-*
+          path: eiv-p-artifacts
+      - name: Summarise
+        run: >-
+          Rscript tools/validation/path-p-item-calibration.R --mode=summarise
+          --tier=${{ needs.plan.outputs.tier }}
+          --indir=eiv-p-artifacts --outdir=eiv-p-combined
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f eiv-p-combined/summary.md ]; then cat eiv-p-combined/summary.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eiv-p-${{ needs.plan.outputs.tier }}-results
+          path: eiv-p-combined/
+          overwrite: true
+          retention-days: 90
