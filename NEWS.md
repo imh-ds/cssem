@@ -84,8 +84,9 @@
   objects: rerun `associate()` to obtain the new columns.
 * The test is conditional on the locked scores and selected shapes and is not
   adjusted for multiple paths. A score-level pilot rejected a true-zero path at
-  .048 to .064 for a nominal .05; the item-level workflow is not yet validated.
-  See `docs/associational-structure.md`.
+  .048 to .064 for a nominal .05. The later item-level calibration, with its
+  scope, is reported above under "Calibration of corrected-path p-values". See
+  `docs/associational-structure.md`.
 
 ## Study-specific simulation workflow (2026-09-23)
 
