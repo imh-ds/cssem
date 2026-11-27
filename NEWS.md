@@ -1,5 +1,15 @@
 # cssem (development version)
 
+## Calibration of corrected-path p-values (2026-11-27)
+
+* A pre-registered simulation through the item-level workflow found that
+  `corrected_p` rejected a true-zero path at .042 to .073 at nominal .05 across
+  42 conditions, all inside the registered .025 to .075 band (.054 pooled, so
+  slightly liberal; 7 conditions outside .04 to .06). Power was well below that
+  of a test on error-free states, and reliability was overestimated at 150
+  respondents. Stabilized corrections never occurred and are not covered. No
+  package behaviour changed. See `docs/validation-corrected-p.md`.
+
 ## Constrained fits no longer report corrected estimates (2026-11-26)
 
 * Fixed `associate()` with an active `cssem_constraint()` still reporting the
