@@ -139,19 +139,55 @@ effect_ledger(association)
 #>   latent_standardized_estimate latent_standardized_ci_low
 #> 1                    0.4179683                         NA
 #> 2                    0.2794048                         NA
-#>   latent_standardized_ci_high corrected_ci_low corrected_ci_high eiv_applicable
-#> 1                          NA               NA                NA           TRUE
-#> 2                          NA               NA                NA           TRUE
-#>   eiv_stable eiv_n eiv_rank eiv_condition_number eiv_corrected_condition_number
-#> 1       TRUE   120        2             1.065568                        1.13884
-#> 2       TRUE   120        2             1.065568                        1.13884
-#>   eiv_singular correction_shrink correction_strength reliability_floor_applied
-#> 1        FALSE                 1                   1                     FALSE
-#> 2        FALSE                 1                   1                     FALSE
+#>   latent_standardized_ci_high corrected_ci_low corrected_ci_high corrected_se
+#> 1                          NA               NA                NA           NA
+#> 2                          NA               NA                NA           NA
+#>   corrected_p eiv_applicable eiv_stable eiv_n eiv_rank eiv_condition_number
+#> 1          NA           TRUE       TRUE   120        2             1.065568
+#> 2          NA           TRUE       TRUE   120        2             1.065568
+#>   eiv_corrected_condition_number eiv_singular correction_shrink
+#> 1                        1.13884        FALSE                 1
+#> 2                        1.13884        FALSE                 1
+#>   correction_strength reliability_floor_applied
+#> 1                   1                     FALSE
+#> 2                   1                     FALSE
 #>                                                eiv_diagnostic        status
+#> 1 Full errors-in-variables correction was numerically stable. associational
+#> 2 Full errors-in-variables correction was numerically stable. associational
 cssem_provenance(association)
-#> ... (452 more lines omitted; run the code to see the full record)
+#> ... (450 more lines omitted; run the code to see the full record)
 ```
+
+## Get a p-value for a corrected path
+
+The ledger gives you a corrected estimate for each path, but no measure of its
+sampling uncertainty, because resampling is off by default. Set `eiv_bootstrap`
+to the number of resamples you want; 999 is a sensible choice when you plan to
+report a p-value. Then pick out the columns you need.
+
+```r
+association_p <- associate(fit, structure, structural_repeats = 1,
+  shadow_scope = "temporal", seed = 24, eiv_bootstrap = 999)
+effect_ledger(association_p)[, c("outcome", "predictor", "corrected_estimate",
+  "corrected_ci_low", "corrected_ci_high", "corrected_se", "corrected_p")]
+#>   outcome predictor corrected_estimate corrected_ci_low corrected_ci_high
+#> 1 Loyalty     Trust          0.3975690       0.21256716         0.5819744
+#> 2 Loyalty       Age          0.2506546       0.07648472         0.4061832
+#>   corrected_se corrected_p
+#> 1   0.09420387       0.002
+#> 2   0.08374931       0.002
+```
+
+`corrected_p` is a two-sided percentile-bootstrap test of a zero corrected
+coefficient, drawn from the same resamples as the interval. It can't go below
+`2 / (eiv_bootstrap + 1)`, so with 999 resamples the smallest value you'll see is
+.002. `parameter_table()` shows the same numbers as `se` and `p_value`.
+
+Read it with care. It tests an association, not a causal effect. It holds your
+scores and selected shapes fixed, and it isn't adjusted for testing several
+paths. Its error rate has only been checked in a pilot on simulated scores, not
+through the item-level measurement workflow you ran here. See the
+[associational structural guide](associational-structure.md) for the details.
 
 ## Contrasts and new-record prediction
 
@@ -228,7 +264,9 @@ interpretation requires a defensible temporal order, an adequate adjustment set,
 consistency, positivity, and no unmeasured confounding. The software checks some
 structural and temporal-order constraints and can audit a typed causal graph,
 but it cannot verify those study assumptions from the data or from the
-declarations. The result label is not evidence that the assumptions hold.
+declarations. The result label is not evidence that the assumptions hold. If you
+fitted your association with `cssem_constraint()`, `causal_effect()` stops,
+because it would estimate the effect without your constraints.
 
 
 ``` r

@@ -145,6 +145,11 @@
 #' an explicit status for exposure-induced mediator-outcome confounding. These
 #' declarations are assumptions; the function cannot verify them from data.
 #'
+#' An association fitted with an active [cssem_constraint()] is refused, because
+#' the decomposition and its bootstrap do not apply the constraints to a
+#' disattenuated or resampled model. [indirect_effect()] gives a naive
+#' associational decomposition of a constrained fit.
+#'
 #' @param association A `cssem_association` from [associate()].
 #' @param x Name of the locked treatment construct.
 #' @param y Name of the locked outcome construct.

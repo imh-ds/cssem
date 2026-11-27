@@ -96,8 +96,11 @@ refit an existing structural shape selection without searching again.}
 
 \item{constraints}{Optional \code{\link[=cssem_constraint]{cssem_constraint()}} declaration. Constraints
 apply only to selected linear locked-score edges; EIV overrides,
-information weighting, interactions, and nonlinear selected shapes are
-rejected explicitly.}
+\code{eiv_bootstrap}, information weighting, interactions, and nonlinear
+selected shapes are rejected explicitly. A constrained fit reports the
+constrained coefficient of every edge as \code{naive_estimate} and no corrected
+estimates, standard errors, or p-values; the causal functions refuse it.
+See \code{\link[=cssem_constraint]{cssem_constraint()}} for the full list.}
 }
 \value{
 An object of class \code{cssem_association}.

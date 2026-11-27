@@ -74,6 +74,11 @@ causal_edge <- function(from, to, adjust, estimand = c("adjusted_linear", "adjus
 #' with [causal_effect()], while `predictive` and `representational` edges
 #' are flagged as not for structural interpretation.
 #'
+#' The `effect` of a non-causal edge is the corrected estimate when one is
+#' available and the naive estimate otherwise. For an association fitted with an
+#' active [cssem_constraint()], that is the constrained coefficient, and any
+#' causal edge is refused because [causal_effect()] does not apply constraints.
+#'
 #' @param association A `cssem_association` from [associate()].
 #' @param causal A list of [causal_edge()] specifications.
 #' @param predictive A list of `c(from, to)` pairs marked predictive.

@@ -92,6 +92,22 @@ shrinkage can affect estimates, and the correction is not an accuracy
 guarantee. Smooth edges are not corrected. Optional bootstrap intervals
 condition on selected shapes unless a workflow explicitly repeats selection.
 
+With `eiv_bootstrap` above zero, each corrected path also reports a bootstrap
+standard error (`corrected_se`) and a two-sided percentile-bootstrap p-value for
+a zero corrected coefficient (`corrected_p`). The p-value conditions on the
+locked scores and selected shapes and is not adjusted for multiple paths. Its
+calibration evidence is a pilot on simulated scores; it has not been validated
+through the item-level measurement workflow. See [corrected-path
+p-values](associational-structure.md#p-values-for-corrected-paths).
+
+`cssem_constraint()` declares equal or fixed linear locked-score coefficients,
+estimated by pooled constrained least squares. A constrained fit reports no
+errors-in-variables corrected estimates, standard errors, or p-values.
+`indirect_effect()` decomposes it on the naive constrained coefficients, and
+`causal_effect()`, `causal_indirect_effect()`, and causal routing refuse it. See
+[contrasts and constrained
+paths](associational-structure.md#contrasts-and-constrained-paths).
+
 The package also provides separately named associational indirect effects,
 conditional effects, and causal estimands. Associational path decomposition
 does not become causal by being called mediation. Causal estimands require

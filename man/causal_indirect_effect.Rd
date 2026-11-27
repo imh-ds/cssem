@@ -84,6 +84,11 @@ An optional causal design adds a backdoor audit, checks that every analyzed
 treatment-to-outcome path is represented by causal DAG arrows, and requires
 an explicit status for exposure-induced mediator-outcome confounding. These
 declarations are assumptions; the function cannot verify them from data.
+
+An association fitted with an active \code{\link[=cssem_constraint]{cssem_constraint()}} is refused, because
+the decomposition and its bootstrap do not apply the constraints to a
+disattenuated or resampled model. \code{\link[=indirect_effect]{indirect_effect()}} gives a naive
+associational decomposition of a constrained fit.
 }
 \examples{
 # causal_indirect_effect(association, x = "Satisfaction", y = "Loyalty",

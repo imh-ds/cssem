@@ -23,8 +23,9 @@ An object of class \code{evidence_report}.
 \description{
 Composes the construct, effect, and causal layers into a single causal-aware
 evidence profile: a construct section (recovery, distinctiveness, warnings), an
-effect section (each declared edge's shape, disattenuated estimate, predictive
-contribution, stability, shadow gap, and routed causal status), and a
+effect section (each declared edge's shape, estimate (disattenuated where
+available), predictive contribution, stability, shadow gap, and routed causal
+status), and a
 causal-claims section (declared direct and interventional-mediation effects
 with identification and robustness). Every row carries a plain-language verdict
 derived from transparent rules over the raw signals. Unlike the standalone
@@ -34,6 +35,13 @@ routed causal edge, the surface \code{estimate} is the routed causal effect (its
 claimed estimand, such as a total-effect contrast when the adjustment set
 excludes mediators); \code{estimate_target} names the quantity on every row, and
 \code{structural_estimate} keeps the full outcome model's coefficient.
+}
+\details{
+For an association fitted with an active \code{\link[=cssem_constraint]{cssem_constraint()}}, estimates are
+the constrained coefficients, predictive contributions and shadow gaps are
+\code{NA}, and supplying any causal effect, through \code{routing} or \code{causal}, is an
+error. A causal effect that was itself estimated on a constrained association
+by an earlier version is also rejected when it carries that association.
 }
 \examples{
 # evidence_report(association, fit = fit, routing = routing,

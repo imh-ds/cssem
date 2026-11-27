@@ -121,7 +121,9 @@
 #' standard errors and Wald intervals in family-appropriate units. For
 #' errors-in-variables corrected structural edges, `se` and `p_value` come from
 #' the `eiv_bootstrap` draws of [associate()] and are `NA` otherwise;
-#' `p_value` is `NA` for every other kind of row. Use
+#' `p_value` is `NA` for every other kind of row. For an association fitted with
+#' an active [cssem_constraint()], each structural edge reports its constrained
+#' coefficient with basis `"naive"`, and `se` and `p_value` are `NA`. Use
 #' [effect_ledger()] and [construct_card()] for focused views.
 #'
 #' @param x A fitted CS-SEM result object.

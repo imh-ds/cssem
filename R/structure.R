@@ -998,8 +998,11 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   refit an existing structural shape selection without searching again.
 #' @param constraints Optional [cssem_constraint()] declaration. Constraints
 #'   apply only to selected linear locked-score edges; EIV overrides,
-#'   information weighting, interactions, and nonlinear selected shapes are
-#'   rejected explicitly.
+#'   `eiv_bootstrap`, information weighting, interactions, and nonlinear
+#'   selected shapes are rejected explicitly. A constrained fit reports the
+#'   constrained coefficient of every edge as `naive_estimate` and no corrected
+#'   estimates, standard errors, or p-values; the causal functions refuse it.
+#'   See [cssem_constraint()] for the full list.
 #' @section Corrected-path p-values:
 #' With `eiv_bootstrap` above zero, `corrected_effects` reports `corrected_se`
 #' (the standard deviation of the bootstrap draws) and `corrected_p`, a
@@ -1374,7 +1377,15 @@ effect_card <- function(association, outcome) {
 #' Return effect-level CS-SEM evidence profiles
 #' @param association A `cssem_association` object.
 #' @return A data frame with shape, predictive contribution, stability, shadow
-#'   gaps, and associational status for each declared edge.
+#'   gaps, and associational status for each declared edge, plus the columns of
+#'   the association's `corrected_effects`: `naive_estimate`,
+#'   `corrected_estimate`, its interval (`corrected_ci_low`,
+#'   `corrected_ci_high`), `corrected_se`, `corrected_p`, the
+#'   latent-standardized columns, and correction diagnostics. The interval,
+#'   `corrected_se`, and `corrected_p` are `NA` unless [associate()] ran with
+#'   `eiv_bootstrap` above zero; see its section on corrected-path p-values. For
+#'   a constrained association, the corrected and predictive columns are `NA`;
+#'   see [cssem_constraint()].
 #' @export
 effect_ledger <- function(association) {
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)

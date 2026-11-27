@@ -290,6 +290,10 @@ print.cssem_measurement_invariance <- function(x, ...) {
 #' remain explicitly unavailable because one scalar difference is not defined.
 #' Optional label permutations preserve the observed group sizes.
 #'
+#' Within-group refits do not apply an association's [cssem_constraint()], so
+#' for a constrained fit the group estimates and differences need not satisfy
+#' the constraints.
+#'
 #' @param association A [associate()] result.
 #' @param group A column name or group vector aligned to the association input.
 #' @param reference Optional reference group label.

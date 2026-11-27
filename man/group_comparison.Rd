@@ -20,7 +20,9 @@ group_comparison(association, group, reference = NULL, permutations = 999L,
 Refits the association's selected structural shapes within groups using the
 pooled locked construct scores. Linear and product edges receive scalar,
 reference-directed contrasts. Nonlinear edges remain explicitly unavailable
-when a single scalar contrast is not defined.
+when a single scalar contrast is not defined. Within-group refits do not apply
+an association's \code{\link{cssem_constraint}}, so for a constrained fit the
+group estimates and differences need not satisfy the constraints.
 }
 \value{
 An object of class \code{cssem_group_comparison} containing group effects,

@@ -8,6 +8,44 @@
 
 #' Declare narrow linear structural coefficient constraints
 #'
+#' Constraints apply only to selected linear structural edges on locked scores
+#' and use deterministic pooled constrained least squares. Every selected edge
+#' of the association must be linear, so declare edges with `linear()`.
+#' Errors-in-variables correction, information weighting, interactions,
+#' nonlinear shapes, measurement equality, and categorical structural outcomes
+#' are outside this contract: with active constraints, [associate()] rejects
+#' `eiv_bootstrap` above zero, a `reliability` override, information weighting,
+#' and categorical outcomes.
+#'
+#' @section Results from a constrained fit:
+#' The following holds for every edge of the association, including edges that
+#' no constraint names.
+#' \itemize{
+#'   \item `corrected_effects` and [effect_ledger()] give the constrained
+#'     coefficient as `naive_estimate`. The corrected estimate, its interval,
+#'     `corrected_se`, `corrected_p`, the latent-standardized columns, and the
+#'     correction diagnostics are `NA`, and `eiv_applicable` is `FALSE`.
+#'   \item [parameter_table()] reports the constrained coefficient with basis
+#'     `"naive"`; `se` and `p_value` are `NA`.
+#'   \item Cross-validated results for the declared model (R-squared, error
+#'     changes, the curvature p-value, specification gaps, and out-of-fold
+#'     predictions) are `NA`. In-sample fitted values use the constrained
+#'     coefficients.
+#' }
+#' Functions that use the result behave as follows.
+#' \itemize{
+#'   \item [indirect_effect()] reports naive effects from the constrained
+#'     coefficients and requires `eiv_bootstrap = 0`.
+#'   \item [causal_effect()] and [causal_indirect_effect()] stop, so [route()]
+#'     stops when it is given causal edges. Other routing works.
+#'   \item [evidence_report()] works without causal effects and stops if any are
+#'     supplied.
+#'   \item [contrast()] reruns [associate()] with the constraints on each draw.
+#'     Parameter IDs ending in `:corrected` are unavailable.
+#'   \item [group_comparison()] refits paths within groups **without** the
+#'     constraints, so its estimates and differences need not satisfy them.
+#' }
+#'
 #' @param equal A list of character edge groups constrained to have equal
 #'   locked-score slopes.
 #' @param fixed A named numeric vector of fixed locked-score coefficients.

@@ -47,6 +47,12 @@ an attached causal design) are estimated
 with \code{\link[=causal_effect]{causal_effect()}}, while \code{predictive} and \code{representational} edges
 are flagged as not for structural interpretation.
 }
+\details{
+The \code{effect} of a non-causal edge is the corrected estimate when one is
+available and the naive estimate otherwise. For an association fitted with an
+active \code{\link[=cssem_constraint]{cssem_constraint()}}, that is the constrained coefficient, and any
+causal edge is refused because \code{\link[=causal_effect]{causal_effect()}} does not apply constraints.
+}
 \examples{
 # route(association,
 #   causal = list(causal_edge("Satisfaction", "Loyalty", adjust = "Trust")),

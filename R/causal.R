@@ -183,6 +183,10 @@
 #' declared DAG to satisfy the backdoor criterion and every required assumption
 #' to be declared assumed. These assumption declarations remain unverifiable.
 #'
+#' An association fitted with an active [cssem_constraint()] is refused: this
+#' function estimates its own adjusted models from the locked scores and would
+#' not apply the constraints. Rerun [associate()] without constraints.
+#'
 #' @param association A `cssem_association` from [associate()].
 #' @param treatment Treatment construct name.
 #' @param outcome Outcome construct name.

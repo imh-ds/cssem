@@ -11,7 +11,15 @@ effect_ledger(association)
 }
 \value{
 A data frame with shape, predictive contribution, stability, shadow
-gaps, and associational status for each declared edge.
+gaps, and associational status for each declared edge, plus the columns of
+the association's \code{corrected_effects}: \code{naive_estimate},
+\code{corrected_estimate}, its interval (\code{corrected_ci_low},
+\code{corrected_ci_high}), \code{corrected_se}, \code{corrected_p}, the
+latent-standardized columns, and correction diagnostics. The interval,
+\code{corrected_se}, and \code{corrected_p} are \code{NA} unless \code{\link[=associate]{associate()}} ran with
+\code{eiv_bootstrap} above zero; see its section on corrected-path p-values. For
+a constrained association, the corrected and predictive columns are \code{NA};
+see \code{\link[=cssem_constraint]{cssem_constraint()}}.
 }
 \description{
 Return effect-level CS-SEM evidence profiles

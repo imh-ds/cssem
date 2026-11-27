@@ -161,10 +161,48 @@ corrected terms and invalid ratios remain NA with an availability reason.
 
 For a prespecified linear locked-score restriction, declare equality groups or
 fixed coefficients with cssem_constraint() and pass the object to
-associate(). The estimator is deterministic pooled constrained least squares
-and reports rank and conditioning diagnostics. Constraints reject EIV
-correction, information weighting, interactions, and nonlinear selected edges;
-they do not turn this associational layer into a likelihood SEM.
+associate():
+
+    structure <- specify_structure(
+      Quality ~ linear(Trust),
+      Loyalty ~ linear(Trust) + linear(Quality),
+      order = c("Trust", "Quality", "Loyalty")
+    )
+    constrained <- associate(fit, structure,
+      constraints = cssem_constraint(fixed = c("Loyalty~Trust" = 0)))
+    effect_ledger(constrained)
+
+The estimator is deterministic pooled constrained least squares and reports
+rank and conditioning diagnostics. Every selected edge must be linear.
+Constraints reject eiv_bootstrap above zero, a reliability override,
+information weighting, interactions, nonlinear selected edges, and categorical
+outcomes; they do not turn this associational layer into a likelihood SEM.
+
+A constrained fit reports only constrained, uncorrected results. This applies to
+every edge, including edges that no constraint names:
+
+- naive_estimate is the constrained coefficient. The corrected estimate, its
+  interval, corrected_se, corrected_p, the latent-standardized columns, and the
+  correction diagnostics are NA, and eiv_applicable is FALSE.
+- parameter_table() reports the coefficient with basis "naive", with se and
+  p_value NA.
+- Cross-validated results for the declared model, including R-squared, error
+  changes, the curvature p-value, and specification gaps, are NA.
+
+Later steps treat a constrained fit as follows:
+
+| Function | Behavior on a constrained fit |
+| --- | --- |
+| indirect_effect() | Naive effects from the constrained coefficients; eiv_bootstrap must be 0 |
+| causal_effect(), causal_indirect_effect() | Stop with an error |
+| route() | Stops if given causal edges; other statuses are routed |
+| evidence_report() | Works without causal effects; stops if any are supplied |
+| contrast() | Reruns associate() with the constraints on each draw; :corrected IDs are unavailable |
+| group_comparison() | Refits within groups without the constraints, so results need not satisfy them |
+
+The causal functions refuse because they estimate their own models from the
+locked scores. Rerun associate() without constraints if you need a causal
+estimand.
 
 Use compare_outer() for paired held-out comparison of two completed
 validate_outer() results. Both results must retain identical partitions,

@@ -776,7 +776,10 @@ constraint, or categorical structural estimator.
 Constrained associations mark their cross-validated predictive diagnostics as
 unavailable until a fold-wise constrained estimator is added; their reported
 coefficients and in-sample fitted values remain explicitly locked-score
-associational quantities.
+associational quantities. They report no errors-in-variables corrections,
+`indirect_effect()` decomposes them on the naive coefficients, and the causal
+functions refuse them. `group_comparison()` still refits within groups without
+the constraints.
 
 **Tracking commits:** `5082f19`, `4390942`, `90ce50f`, `8603b88`, `f1efc1f`, `b4b7cde`, `99907ea`.
 

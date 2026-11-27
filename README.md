@@ -51,9 +51,12 @@ declared model with specified predictive benchmarks and do not establish
 causal direction. `associate()` also reports a reliability-based
 errors-in-variables correction for eligible linear, monotone, and product
 terms. Smooth-edge correction is unavailable, and stabilized correction is
-not an accuracy guarantee. Shape labels such as `linear()` and
-`auto_monotone()` are formula markers parsed by `specify_structure()`, not
-standalone callable functions.
+not an accuracy guarantee. Set `eiv_bootstrap` above zero to add an interval,
+standard error, and bootstrap p-value to each corrected path; the
+[associational structural guide](docs/associational-structure.md#p-values-for-corrected-paths)
+states what that p-value does and does not support.
+Shape labels such as `linear()` and `auto_monotone()` are formula markers parsed
+by `specify_structure()`, not standalone callable functions.
 
 The `retain_data = FALSE` option omits training data frames and row-aligned
 cluster labels while keeping locked scores, encoders, row positions, sample

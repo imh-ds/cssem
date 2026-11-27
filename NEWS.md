@@ -9,16 +9,28 @@
   read the same values. For every edge of a constrained fit, `naive_estimate` is
   now the constrained coefficient, the corrected and latent-standardized
   estimates, intervals, standard errors, and p-values are `NA`,
-  `eiv_applicable` is `FALSE`, and the correction diagnostics (including the `structural_eiv` rows of
-  `numerical_diagnostics()`) are `NA` with a message saying the correction is
-  disabled. `parameter_table()` gives the same reason. Rerun `associate()` to
-  correct results from a constrained fit made with an earlier version.
+  `eiv_applicable` is `FALSE`, and the correction diagnostics (including the
+  `structural_eiv` rows of `numerical_diagnostics()`) are `NA` with a message
+  saying the correction is disabled. `parameter_table()` gives the same reason.
+  Rerun `associate()` to correct results from a constrained fit made with an
+  earlier version.
 * Fixed `indirect_effect()` applying the same unconstrained correction to a
   constrained association, which could report a nonzero effect through a path
   fixed to zero. It now reports naive effects from the constrained coefficients.
   `eiv_bootstrap` above zero is now an error for constrained associations,
-  because resamples were refit without the constraints. `causal_effect()` and
-  `causal_indirect_effect()` do not apply constraints yet.
+  because resamples were refit without the constraints.
+
+## Causal estimates refuse constrained fits (2026-11-26)
+
+* `causal_effect()` and `causal_indirect_effect()` now stop for an association
+  with an active `cssem_constraint()`. They estimate their own models from the
+  locked scores without applying the constraints, so a path fixed to zero could
+  be reported as a nonzero causal effect. `route()` therefore stops when given
+  causal edges for such a fit, and `evidence_report()` stops when causal effects
+  are combined with a constrained association. Routing and evidence reports
+  without causal effects are unchanged. Rerun `associate()` without constraints
+  for causal estimates. `group_comparison()` still refits paths within groups
+  without the constraints.
 
 ## P-values for corrected structural paths (2026-11-26)
 

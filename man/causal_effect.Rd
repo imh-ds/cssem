@@ -95,6 +95,11 @@ When a causal design is supplied, the label additionally requires the
 declared DAG to satisfy the backdoor criterion and every required assumption
 to be declared assumed. These assumption declarations remain unverifiable.
 }
+\details{
+An association fitted with an active \code{\link[=cssem_constraint]{cssem_constraint()}} is refused: this
+function estimates its own adjusted models from the locked scores and would
+not apply the constraints. Rerun \code{\link[=associate]{associate()}} without constraints.
+}
 \examples{
 # causal_effect(association, "Satisfaction", "Loyalty",
 #   adjust = c("Trust", "PriorLoyalty"),

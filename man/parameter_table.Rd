@@ -17,8 +17,11 @@ likelihood-based standard errors and Wald intervals in family-appropriate
 units. For errors-in-variables corrected structural edges, \code{se} and
 \code{p_value} come from the \code{eiv_bootstrap} draws of
 \code{\link{associate}} and are \code{NA} otherwise; \code{p_value} is
-\code{NA} for every other kind of row. Missing standard errors and intervals
-remain missing rather than being inferred from marginal intervals.
+\code{NA} for every other kind of row. For an association fitted with an active
+\code{\link{cssem_constraint}}, each structural edge reports its constrained
+coefficient with basis \code{"naive"}, and \code{se} and \code{p_value} are
+\code{NA}. Missing standard errors and intervals remain missing rather than
+being inferred from marginal intervals.
 }
 \value{
 A data frame with stable estimate and availability columns.
