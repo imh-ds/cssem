@@ -199,6 +199,32 @@
   if (any(!is.finite(value))) Inf else -sum(value)
 }
 
+# One EM M-step for every item of a construct, given a respondent-by-node
+# posterior over that construct's latent grid. Shared by the single-construct
+# estimator and the hierarchical (higher-order) estimator, which passes the
+# component's marginal posterior from the joint model.
+.update_item_encoders <- function(encoders, Y, nodes, posterior) {
+  statuses <- vector("list", length(encoders))
+  next_encoders <- lapply(seq_along(encoders), function(j) {
+    old <- encoders[[j]]; y <- Y[, j]
+    if (identical(old$type, "ordinal")) {
+      start <- c(log(old$a), .threshold_parameters(old$tau))
+      opt <- stats::optim(start, .ordinal_em_nll, nodes = nodes, y = y, posterior = posterior, k = old$k,
+        method = "BFGS", control = list(maxit = 100L))
+      statuses[[j]] <<- list(method = "BFGS", convergence = opt$convergence,
+        message = if (is.null(opt$message)) "" else opt$message, value = opt$value)
+      list(type = "ordinal", a = exp(opt$par[1L]),
+        tau = cumsum(c(opt$par[2L], exp(opt$par[-c(1L, 2L)]))), k = old$k)
+    } else {
+      updated <- .continuous_em_update(nodes, y, posterior)
+      statuses[[j]] <<- list(method = "weighted_least_squares", convergence = 0L,
+        message = "", value = NA_real_)
+      updated
+    }
+  })
+  list(encoders = next_encoders, statuses = statuses)
+}
+
 .fit_construct_mml <- function(Y, scales, k, iterations = 30L,
                                nodes = seq(-4, 4, length.out = 31L), tolerance = 1e-3) {
   prior_weights <- stats::dnorm(nodes); prior_weights <- prior_weights / sum(prior_weights)
@@ -211,24 +237,8 @@
   optimizer_trace <- list()
   for (step in seq_len(iterations)) {
     posterior <- .eap_posterior(encoders, Y, nodes, prior_weights)
-    statuses <- vector("list", length(encoders))
-    next_encoders <- lapply(seq_along(encoders), function(j) {
-      old <- encoders[[j]]; y <- Y[, j]
-      if (identical(old$type, "ordinal")) {
-        start <- c(log(old$a), .threshold_parameters(old$tau))
-        opt <- stats::optim(start, .ordinal_em_nll, nodes = nodes, y = y, posterior = posterior, k = old$k,
-          method = "BFGS", control = list(maxit = 100L))
-        statuses[[j]] <<- list(method = "BFGS", convergence = opt$convergence,
-          message = if (is.null(opt$message)) "" else opt$message, value = opt$value)
-        list(type = "ordinal", a = exp(opt$par[1L]),
-          tau = cumsum(c(opt$par[2L], exp(opt$par[-c(1L, 2L)]))), k = old$k)
-      } else {
-        updated <- .continuous_em_update(nodes, y, posterior)
-        statuses[[j]] <<- list(method = "weighted_least_squares", convergence = 0L,
-          message = "", value = NA_real_)
-        updated
-      }
-    })
+    updated <- .update_item_encoders(encoders, Y, nodes, posterior)
+    next_encoders <- updated$encoders; statuses <- updated$statuses
     delta <- max(vapply(seq_along(encoders), function(j) {
       max(abs(.encoder_params(encoders[[j]]) - .encoder_params(next_encoders[[j]])))
     }, numeric(1)))
