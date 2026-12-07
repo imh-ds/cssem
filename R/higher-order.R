@@ -71,11 +71,35 @@
   list(eta = eta_post, components = components, counts = counts, loglik = loglik)
 }
 
-# Gamma M-step: maximize sum_{q,r} counts[q, r] * log W[q, r](gamma). With
-# equal loadings the counts of all components share one gamma.
-.higher_order_gamma_mstep <- function(counts, nodes, lower, upper) {
-  objective <- function(g) -sum(counts * .higher_order_log_transition(g, nodes))
-  stats::optimize(objective, c(lower, upper), tol = 1e-6)$minimum
+# ECME loading step: maximize the observed marginal log-likelihood over the
+# loadings with the item encoders held fixed. The EM update it replaces
+# (maximizing the expected complete-data log-likelihood from the posterior
+# counts) moved slowly along a nearly flat ridge in the loadings; with a
+# parameter-change stopping rule it stopped about .05 short of the optimum for
+# a .9 loading in mixed blocks (validation run 47759920143). This step reaches
+# the converged loadings in about a dozen iterations.
+#
+# The step maximizes the log-likelihood plus penalty * sum(log(1 - gamma^2)),
+# the log of a prior proportional to (1 - gamma^2)^penalty on each loading.
+# Without it, a just-identified block (three components) with weak loadings
+# put one loading at the bound in about a quarter of fits at n = 133 (a Heywood
+# case), and the higher-order state then collapsed onto that component and
+# overstated its reliability.
+.higher_order_gamma_penalty <- 1
+
+.higher_order_gamma_ecme <- function(log_lik, gamma, nodes, prior_weights, equal_loadings, bound,
+                                     penalty = .higher_order_gamma_penalty) {
+  K <- length(gamma)
+  objective <- function(g) {
+    if (equal_loadings) g <- rep(g, K)
+    -.higher_order_estep(log_lik, g, nodes, prior_weights)$loglik - penalty * sum(log(1 - g^2))
+  }
+  if (equal_loadings) return(rep(stats::optimize(objective, c(0, bound), tol = 1e-6)$minimum, K))
+  lower <- c(0, rep(-bound, K - 1L))
+  start <- pmin(pmax(gamma, lower), bound)
+  out <- stats::optim(start, objective, method = "L-BFGS-B", lower = lower, upper = rep(bound, K),
+    control = list(factr = 1e7, maxit = 50L))
+  if (out$value <= objective(start)) out$par else start
 }
 
 # Starting loadings from the first principal component of the component
@@ -126,18 +150,15 @@
     updates <- lapply(seq_len(K), function(j)
       .update_item_encoders(encoders[[j]], Ys[[j]], nodes, estep$components[[j]]))
     next_encoders <- lapply(updates, `[[`, "encoders")
-    next_gamma <- if (!is.null(gamma_fixed)) gamma else if (equal_loadings) {
-      rep(.higher_order_gamma_mstep(Reduce(`+`, estep$counts), nodes, 0, bound), K)
-    } else {
-      vapply(seq_len(K), function(j) .higher_order_gamma_mstep(estep$counts[[j]], nodes,
-        if (j == 1L) 0 else -bound, bound), numeric(1))
-    }
+    next_log_lik <- log_lik_of(next_encoders)
+    next_gamma <- if (!is.null(gamma_fixed)) gamma else
+      .higher_order_gamma_ecme(next_log_lik, gamma, nodes, prior_weights, equal_loadings, bound)
     delta <- max(abs(next_gamma - gamma), vapply(seq_len(K), function(j)
       max(vapply(seq_along(encoders[[j]]), function(i)
         max(abs(.encoder_params(encoders[[j]][[i]]) - .encoder_params(next_encoders[[j]][[i]]))), numeric(1))),
       numeric(1)))
     encoders <- next_encoders; gamma <- next_gamma
-    estep <- .higher_order_estep(log_lik_of(encoders), gamma, nodes, prior_weights)
+    estep <- .higher_order_estep(next_log_lik, gamma, nodes, prior_weights)
     objective_trace <- c(objective_trace, -estep$loglik)
     gamma_trace[[step + 1L]] <- gamma
     optimizer_trace[[step]] <- lapply(updates, `[[`, "statuses")
@@ -487,6 +508,15 @@ higher_order <- function(..., equal_loadings = FALSE) {
 # loadings (one when they are equal), so the residuals carry information only
 # when that difference is positive: never for K = 2, and for K = 3 only with
 # equal loadings.
+#
+# A residual is flagged when it is both material (|residual| above the
+# threshold) and distinguishable from sampling error: |residual| / se above the
+# Bonferroni critical value over the block's pairs at .05. The standard error
+# is that of the saturated correlation, from the curvature of the pairwise
+# pseudo-likelihood; it ignores the uncertainty of the item parameters and of
+# the implied correlation, so it is somewhat small. The threshold alone flagged
+# 12 to 22 per cent of correctly specified blocks at n = 200 (validation run
+# 47759920143), where sampling error in a correlation is about .07.
 .higher_order_local_fit_threshold <- .10
 
 .pairwise_saturated_correlation <- function(lj, lk, nodes) {
@@ -497,7 +527,10 @@ higher_order <- function(..., equal_loadings = FALSE) {
     P <- matrix(exp(logp - max(logp)), length(nodes)); P <- P / sum(P)
     -sum(log(pmax(rowSums((sj %*% P) * sk), 1e-300)))
   }
-  stats::optimize(objective, c(-.99, .99), tol = 1e-5)$minimum
+  rho <- stats::optimize(objective, c(-.99, .99), tol = 1e-5)$minimum
+  h <- min(.01, (.99 - abs(rho)) / 2)
+  curvature <- (objective(rho + h) - 2 * objective(rho) + objective(rho - h)) / h^2
+  c(rho = rho, se = if (is.finite(curvature) && curvature > 0) 1 / sqrt(curvature) else NA_real_)
 }
 
 .higher_order_local_fit <- function(block, data, threshold = .higher_order_local_fit_threshold) {
@@ -508,16 +541,19 @@ higher_order <- function(..., equal_loadings = FALSE) {
   free <- if (isTRUE(f$equal_loadings)) 1L else K
   df <- K * (K - 1L) / 2L - free
   pairs <- utils::combn(K, 2L)
+  critical <- stats::qnorm(1 - .05 / (2 * ncol(pairs)))
   rows <- lapply(seq_len(ncol(pairs)), function(p) {
     j <- pairs[1L, p]; k <- pairs[2L, p]; both <- observed[[j]] & observed[[k]]
     saturated <- if (sum(both) >= 10L)
-      .pairwise_saturated_correlation(log_lik[[j]][both, , drop = FALSE], log_lik[[k]][both, , drop = FALSE], f$nodes) else NA_real_
+      .pairwise_saturated_correlation(log_lik[[j]][both, , drop = FALSE], log_lik[[k]][both, , drop = FALSE], f$nodes) else
+      c(rho = NA_real_, se = NA_real_)
     implied <- f$gamma[[j]] * f$gamma[[k]]
-    residual <- implied - saturated
+    residual <- implied - saturated[["rho"]]
+    z <- residual / saturated[["se"]]
     data.frame(higher_order = block$name, component_a = comps[[j]], component_b = comps[[k]],
-      implied_correlation = implied, saturated_correlation = saturated, residual = residual,
-      degrees_of_freedom = as.integer(df), informative = df > 0L,
-      flagged = df > 0L && is.finite(residual) && abs(residual) > threshold,
+      implied_correlation = implied, saturated_correlation = saturated[["rho"]], residual = residual,
+      se = saturated[["se"]], z = z, degrees_of_freedom = as.integer(df), informative = df > 0L,
+      flagged = df > 0L && is.finite(residual) && abs(residual) > threshold && is.finite(z) && abs(z) > critical,
       stringsAsFactors = FALSE)
   })
   do.call(rbind, rows)

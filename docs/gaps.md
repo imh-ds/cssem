@@ -1118,9 +1118,15 @@ correlations with saturated pairwise estimates. The validation harness
 (`higher_order_manifest()`, `validate_higher_order()`, and
 `.github/workflows/higher-order-sim.yaml`) covers loading, state, and reliability
 recovery, corrected-path coverage and type I error, misspecification
-detection, and two-stage and lavaan comparators. The simulations have not been
-run, and the release-gate thresholds are provisional, so G16a stays open until
-that evidence exists. Formative or composite constructs, cross-loadings,
+detection, and two-stage and lavaan comparators. The first run (GitHub Actions
+47759920143) passed 34 of 54 correctly specified cells against provisional
+thresholds: the structural effect was sound, but a .9 loading was
+underestimated in mixed blocks, the higher-order reliability was overstated
+for weak blocks at small n, and the local fit diagnostic raised false flags at
+n = 200 and could not be tested for detection (its misspecifications misfit by
+at most .055). The estimator, reliability, diagnostic, and harness (a
+two-factor detection scenario) were revised in response; G16a stays open until
+a second run passes. Formative or composite constructs, cross-loadings,
 correlated item errors, multiple nonlinear terms, and feedback models remain
 open. Design: decisions 006 and 007 in Relay (task CSEM-28).
 
