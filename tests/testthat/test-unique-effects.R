@@ -1,0 +1,104 @@
+# CSEM-29 unique effects (phase 1: item level).
+
+.ue_gaussian_encoder <- function(slopes, intercepts = rep(0, length(slopes)), sigmas = rep(.6, length(slopes))) {
+  nodes <- seq(-5, 5, length.out = 81L)
+  prior <- stats::dnorm(nodes); prior <- prior / sum(prior)
+  list(nodes = nodes, prior_weights = prior,
+    encoders = lapply(seq_along(slopes), function(j) list(type = "continuous", intercept = intercepts[[j]],
+      slope = slopes[[j]], sigma = sigmas[[j]])))
+}
+
+test_that("leave-one-item-out predictive residuals match the Gaussian closed form", {
+  slopes <- c(.5, .8, 1.1, .7); sigmas <- c(.6, .5, .7, .9); intercepts <- c(.2, -.1, 0, .3)
+  enc <- .ue_gaussian_encoder(slopes, intercepts, sigmas)
+  set.seed(4); theta <- stats::rnorm(200)
+  Y <- sapply(seq_along(slopes), function(j) intercepts[j] + slopes[j] * theta + stats::rnorm(200, sd = sigmas[j]))
+  Y[3, 2] <- NA
+  r <- .loo_predictive_residuals(enc, Y)
+  closed <- sapply(seq_along(slopes), function(j) {
+    others <- setdiff(seq_along(slopes), j); w <- slopes[others] / sigmas[others]^2
+    centred <- sweep(Y[, others, drop = FALSE], 2L, intercepts[others])
+    centred[is.na(centred)] <- 0
+    precision <- 1 + (!is.na(Y[, others, drop = FALSE])) %*% (slopes[others]^2 / sigmas[others]^2)
+    post_mean <- drop(centred %*% w) / drop(precision)
+    Y[, j] - (intercepts[j] + slopes[j] * post_mean)
+  })
+  expect_equal(r, closed, tolerance = 1e-3, ignore_attr = TRUE)
+  expect_true(is.na(r[3, 2]) && all(is.finite(r[3, -2])))
+})
+
+test_that("the local-dependence statistic is near zero under local independence and positive under shared specific variance", {
+  enc <- .ue_gaussian_encoder(rep(.8, 5), sigmas = rep(.6, 5))
+  set.seed(8); n <- 3000L; theta <- stats::rnorm(n); s <- stats::rnorm(n)
+  independent <- sapply(1:5, function(j) .8 * theta + stats::rnorm(n, sd = .6))
+  p <- .pair_dependence_sums(enc, independent)
+  dep <- (p$cross / sqrt(p$sq_a * p$sq_b))[upper.tri(p$cross)]
+  expect_true(all(abs(dep) < .06))
+  dependent <- independent; dependent[, 4:5] <- dependent[, 4:5] + .5 * s
+  p <- .pair_dependence_sums(enc, dependent)
+  expect_gt(p$cross[4, 5] / sqrt(p$sq_a[4, 5] * p$sq_b[4, 5]), .15)
+})
+
+.ue_frame <- function(n = 500L, delta = .6, seed = 12L) {
+  set.seed(seed); x <- stats::rnorm(n); s <- stats::rnorm(n)
+  item <- function(z) cut(z, c(-Inf, -1.5, -.5, .5, 1.5, Inf), labels = FALSE)
+  lam <- c(.5, .6, .7, .8)
+  data <- as.data.frame(sapply(1:4, function(j)
+    item(lam[j] * x + (if (j == 1L) .7 * s else 0) + stats::rnorm(n, sd = sqrt(1 - lam[j]^2)))))
+  names(data) <- paste0("x", 1:4)
+  y <- .5 * x + delta * s + stats::rnorm(n, sd = .7)
+  data[paste0("y", 1:3)] <- lapply(1:3, function(j) item(.8 * y / stats::sd(y) + stats::rnorm(n, sd = .6)))
+  data$m <- stats::rnorm(n)
+  data
+}
+
+ue_association <- local({
+  data <- .ue_frame()
+  model <- specify_measurement(X = ordinal("x1", "x2", "x3", "x4"), Y = ordinal("y1", "y2", "y3"),
+    M = manifest("m"), folds = 2L)
+  fit <- suppressWarnings(fit_states(model, data, seed = 3L, iterations = 3L, retain_data = TRUE))
+  associate(fit, specify_structure(Y ~ X + M), structural_repeats = 1L, seed = 3L,
+    fixed_shapes = list(Y = c(X = "linear", M = "linear")))
+})
+
+test_that("unique_effects() detects an item-specific effect and reports every item", {
+  out <- unique_effects(ue_association)
+  expect_s3_class(out, "cssem_unique_effects")
+  expect_true(all(c("outcome", "construct", "unit", "coefficient", "se", "ci_low", "ci_high", "p_value",
+    "p_holm", "delta_r2_heldout", "delta_r2_se", "residual_dependence_max", "multidimensionality_flag",
+    "n_used", "inference", "status", "reason") %in% names(out)))
+  items <- out[out$construct == "X", , drop = FALSE]
+  expect_identical(items$unit, paste0("x", 1:4))
+  expect_true(all(items$status == "available"))
+  expect_identical(which.min(items$p_value), 1L)
+  expect_lt(items$p_holm[[1L]], .01)
+  expect_gt(items$coefficient[[1L]], 0)
+  expect_gt(items$delta_r2_heldout[[1L]], 0)
+  expect_true(all(items$p_holm >= items$p_value - 1e-12))
+  expect_true(all(items$inference == "hc3"))
+  manifest_row <- out[out$construct == "M", , drop = FALSE]
+  expect_identical(manifest_row$status, "unavailable")
+  expect_match(manifest_row$reason, "manifest")
+  expect_output(print(out), "lower bounds")
+})
+
+test_that("unique_effects() supports the bootstrap and filters by construct", {
+  out <- unique_effects(ue_association, construct = "X", bootstrap = 49L, seed = 5L)
+  expect_identical(unique(out$construct), "X")
+  expect_true(all(out$inference == "bootstrap_percentile"))
+  expect_true(all(out$ci_low <= out$coefficient & out$coefficient <= out$ci_high))
+  expect_error(unique_effects(ue_association, outcome = "Nope"), "Unknown structural outcome")
+  expect_error(unique_effects(ue_association, bootstrap = -1), "non-negative")
+})
+
+test_that("unique_effects() refuses nonlinear equations and fits without item rows", {
+  fit <- ue_association$fit
+  smooth <- associate(fit, specify_structure(Y ~ X + M), structural_repeats = 1L, seed = 3L,
+    fixed_shapes = list(Y = c(X = "smooth_df3", M = "linear")))
+  out <- unique_effects(smooth)
+  expect_true(all(out$status == "unavailable"))
+  expect_match(out$reason[out$construct == "X"][[1L]], "nonlinear")
+  no_data <- ue_association; no_data$fit$data <- NULL
+  expect_error(unique_effects(no_data), "retain_data")
+  expect_error(unique_effects(list()), "cssem_association")
+})
