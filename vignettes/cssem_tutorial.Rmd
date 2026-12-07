@@ -199,6 +199,40 @@ Components that do not appear in the structure need not be listed in `order`.
 Recovery and coverage simulations for higher-order constructs are registered but
 have not yet been run; see [`capabilities.md`](../docs/capabilities.md).
 
+## Unique effects beyond the construct
+
+Sometimes the question is whether one item, or one component of a higher-order
+construct, relates to the outcome beyond what the construct carries.
+`unique_effects()` answers it for a fitted association. For items, each item's
+leave-one-item-out predictive residual is added to the outcome's equation next
+to the construct score; for higher-order blocks, each component's specific
+factor is. The item path re-fits the measurement model within each fold, so it
+needs a fit made with `retain_data = TRUE`, a Gaussian outcome, and linear main
+effects.
+
+```{r unique-effects, warning=FALSE}
+fit_items <- fit_states(model, survey_data, seed = 23, iterations = 6,
+  diagnostics = FALSE, missing_policy = "partial")
+association_items <- associate(fit_items, structure, structural_repeats = 1,
+  shadow_scope = "temporal", seed = 24)
+unique_effects(association_items, construct = "Trust")
+```
+
+Read the `(omnibus)` row first. It tests whether the block adds anything beyond
+the construct, and it is the question the data can answer. A construct score
+plus one term per item has one more term than the block has dimensions of
+information, so the per-item rows are estimated one at a time. Each is a valid
+test that the outcome depends on the items only through the construct, but when
+one item does carry an effect, its siblings show small opposite-signed
+estimates. An item coefficient is an observed residual association. It is not a
+disattenuated effect of the item's specific factor, and it is not causal.
+`multidimensionality_flag` marks items whose residuals stay correlated after
+the model's own dependence is removed, a sign that the construct may be two
+factors rather than one item with a specific effect. For a higher-order block,
+the component rows also report `latent_estimate`, the specific factor's effect
+on the latent outcome. Simulations that calibrate these tests are registered but
+have not yet been run.
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

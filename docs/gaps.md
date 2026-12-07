@@ -1124,6 +1124,23 @@ that evidence exists. Formative or composite constructs, cross-loadings,
 correlated item errors, multiple nonlinear terms, and feedback models remain
 open. Design: decisions 006 and 007 in Relay (task CSEM-28).
 
+**Progress, unique effects of items and components (2026-12-07):**
+`unique_effects()` in [unique-effects.R](../R/unique-effects.R) tests whether an
+item or a higher-order component relates to an outcome beyond its construct,
+which answers the "item as both indicator and predictor" request without a
+cross-loading model. The item residual is the leave-one-item-out predictive
+residual under the fold's refitted encoder, and the component term is the
+specific-factor posterior mean from the joint higher-order posterior. Each
+block reports an identified omnibus test and one-at-a-time unit rows; the docs
+state that unit rows are not jointly identified. Results feed
+`parameter_table()`, `plot()`, and `evidence_report()`. The validation harness
+(`unique_effects_manifest()`, `validate_unique_effects()`, and
+`.github/workflows/unique-effects-sim.yaml`) covers item and familywise type I
+error, power, omnibus calibration, sibling artifacts, the multidimensionality
+flag, component coverage, and naive sum-score, two-stage, and lavaan
+comparators. It has not been run, and its gate thresholds are provisional.
+Design: Relay task CSEM-29.
+
 ## Features that should not be copied mechanically
 
 | Familiar SEM feature | Current recommendation |

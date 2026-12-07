@@ -1,5 +1,26 @@
 # cssem (development version)
 
+## Unique effects beyond the construct (2026-12-07)
+
+* New `unique_effects()` tests whether an item, or a component of a
+  higher-order construct, relates to a structural outcome beyond the construct
+  score. Items enter as leave-one-item-out predictive residuals under each
+  fold's refitted encoder; components enter as specific-factor posterior means
+  and also report the latent effect. Each outcome and construct block starts
+  with an `(omnibus)` HC3 Wald row, the identified test that the block adds
+  anything; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
+  Delta R^2 and a multidimensionality flag for items. Requires a Gaussian
+  outcome with linear main effects (and `retain_data = TRUE` for items);
+  ineligible cases return rows with reasons.
+* `parameter_table()`, `plot()`, and `evidence_report(unique = )` report unique
+  effects. The refusal of a higher-order construct used with its own component
+  now points to `unique_effects(units = "component")`.
+* New `unique_effects_manifest()` and `validate_unique_effects()` simulate
+  item-specific and component-specific effects and score type I error, power,
+  the omnibus test, sibling artifacts, the multidimensionality flag, component
+  coverage, and naive, two-stage, and lavaan comparators. The registered
+  simulations have not been run yet.
+
 ## Higher-order constructs (2026-12-06)
 
 * New `higher_order()` declares a reflective second-order construct from

@@ -194,3 +194,38 @@ test_that("evidence_report() adds a unique-effects section", {
   expect_null(evidence_report(ue_association)$unique_effects)
   expect_error(evidence_report(ue_association, unique = data.frame()), "cssem_unique_effects")
 })
+
+# Phase 4: validation harness (generators and manifest only; simulations run on CI).
+
+test_that("the unique-effects manifest has both families and the declared grid", {
+  screening <- unique_effects_manifest("screening")
+  full <- unique_effects_manifest("full")
+  required <- c("scenario", "family", "n", "delta", "beta", "psi", "loading_pattern", "stress")
+  expect_true(all(required %in% names(screening)) && all(required %in% names(full)))
+  expect_false(anyDuplicated(full$scenario) > 0L)
+  expect_equal(sum(full$family == "item"), 56L)
+  expect_equal(sum(full$family == "component"), 6L)
+  expect_setequal(unique(full$stress), c("none", "correlated_predictor", "continuous", "skewed", "multidimensional"))
+  expect_error(validate_unique_effects(screening[, -2L]), "missing required")
+})
+
+test_that("validation generators label carriers, siblings and null units", {
+  item <- .unique_item_validation_data(200L, delta = .3, beta = .4, psi = .3, seed = 1L)
+  expect_identical(unname(item$roles), c("carrier", rep("sibling", 5L)))
+  expect_true(item$block_effect)
+  expect_true(all(vapply(item$data[item$units], function(x) all(x %in% 1:5), logical(1))))
+  no_specific <- .unique_item_validation_data(200L, delta = .3, beta = .4, psi = 0, seed = 1L)
+  expect_identical(unname(no_specific$roles), rep("null", 6L))
+  expect_false(no_specific$block_effect)
+  z <- .unique_item_validation_data(200L, 0, .4, .3, stress = "correlated_predictor", seed = 2L)
+  expect_identical(z$predictors, c("X", "Z"))
+  expect_true("Z" %in% names(z$model$constructs))
+  multi <- .unique_item_validation_data(200L, 0, .4, .3, stress = "multidimensional", seed = 3L)
+  expect_identical(unname(multi$roles), rep(c("f1", "f2"), each = 3L))
+  expect_true(multi$block_effect)
+  continuous <- .unique_item_validation_data(200L, 0, .4, .3, stress = "continuous", seed = 4L)
+  expect_false(all(continuous$data$x1 %in% 1:5))
+  component <- .unique_component_validation_data(200L, delta = .2, beta = .4, seed = 5L)
+  expect_identical(unname(component$roles), c("carrier", rep("sibling", 3L)))
+  expect_identical(component$model$higher_order$H$components, LETTERS[1:4])
+})
