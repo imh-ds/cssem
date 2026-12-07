@@ -346,3 +346,125 @@ higher_order <- function(..., equal_loadings = FALSE) {
   }
   out
 }
+
+# ---------------------------------------------------------------------------
+# Phase 3: structural and causal rules.
+
+# Structural nodes of a declared graph (outcomes and predictor constructs,
+# with interaction terms expanded).
+.structure_nodes <- function(structure) {
+  effects <- structure$effects
+  unique(c(names(effects), unlist(lapply(effects, function(e)
+    unlist(lapply(names(e), .predictor_constructs), use.names = FALSE)), use.names = FALSE)))
+}
+
+# Components of higher-order blocks that take no part in the structural graph.
+# They are measurement parts of their higher-order state, so temporal order,
+# shadow benchmarks and path propagation leave them out.
+.unused_components <- function(model, structure) {
+  if (is.null(model) || !length(model$higher_order) || is.null(structure)) return(character())
+  comps <- unlist(lapply(model$higher_order, `[[`, "components"), use.names = FALSE)
+  setdiff(comps, .structure_nodes(structure))
+}
+
+# Constructs that overlap the given one by construction: a higher-order
+# state's own components, or a component's own higher-order state.
+.own_block_partners <- function(model, construct) {
+  if (is.null(model) || !length(model$higher_order)) return(character())
+  if (!is.null(model$higher_order[[construct]])) return(model$higher_order[[construct]]$components)
+  h <- .higher_order_block(model, construct)
+  if (is.null(h)) character() else h
+}
+
+# Temporal order with unused higher-order components removed from both the
+# candidate names and any declared order. Identical to
+# .resolve_temporal_order() for models without higher-order blocks.
+.structural_temporal_order <- function(structure, all_names, model = NULL) {
+  unused <- .unused_components(model, structure)
+  if (length(unused)) {
+    all_names <- setdiff(all_names, unused)
+    if (!is.null(structure$order)) structure$order <- setdiff(structure$order, unused)
+  }
+  .resolve_temporal_order(structure, all_names)
+}
+
+# Violations of the higher-order structural rules, one row each:
+# * an edge between a higher-order state and its own component (either way);
+# * a higher-order state and its own component predicting the same outcome.
+.higher_order_structure_issues <- function(model, structure) {
+  out <- data.frame(code = character(), outcome = character(), construct = character(),
+    message = character(), stringsAsFactors = FALSE)
+  if (is.null(model) || !length(model$higher_order) || is.null(structure$effects)) return(out)
+  add <- function(code, outcome, construct, message)
+    out[nrow(out) + 1L, ] <<- list(code, outcome, construct, message)
+  for (outcome in names(structure$effects)) {
+    preds <- unique(unlist(lapply(names(structure$effects[[outcome]]), .predictor_constructs), use.names = FALSE))
+    for (h in names(model$higher_order)) {
+      comps <- model$higher_order[[h]]$components
+      if (identical(outcome, h) && any(preds %in% comps))
+        add("higher_order_measurement_edge", outcome, preds[preds %in% comps][1L], sprintf(paste0(
+          "'%s' cannot predict its own higher-order construct '%s': that relation is measurement, not structure."),
+          preds[preds %in% comps][1L], h))
+      if (outcome %in% comps && h %in% preds)
+        add("higher_order_measurement_edge", outcome, h, sprintf(paste0(
+          "Higher-order construct '%s' cannot predict its own component '%s': that relation is measurement, not structure."),
+          h, outcome))
+      if (h %in% preds && any(preds %in% comps))
+        add("higher_order_overlapping_predictors", outcome, h, sprintf(paste0(
+          "'%s' and its own component '%s' cannot both predict '%s': they overlap by construction. ",
+          "Use one of them, or a component-specific (unique-effect) analysis when it is available."),
+          h, preds[preds %in% comps][1L], outcome))
+    }
+  }
+  # Indirect routes: a directed path between a higher-order state and its own
+  # component through other constructs would make the component cause, and be
+  # measured into, the same state.
+  for (h in names(model$higher_order)) for (comp in model$higher_order[[h]]$components) {
+    for (pair in list(c(comp, h), c(h, comp))) {
+      direct <- pair[2L] %in% names(structure$effects) &&
+        pair[1L] %in% unlist(lapply(names(structure$effects[[pair[2L]]]), .predictor_constructs), use.names = FALSE)
+      if (!direct && .structure_reaches(structure, pair[1L], pair[2L]))
+        add("higher_order_measurement_path", pair[2L], pair[1L], sprintf(paste0(
+          "The structure has a directed path from '%s' to '%s'; a higher-order construct and its own ",
+          "component cannot be linked through other constructs, because the component is part of its measurement."),
+          pair[1L], pair[2L]))
+    }
+  }
+  out
+}
+
+# Whether a directed path leads from one construct to another in the graph.
+.structure_reaches <- function(structure, from, to) {
+  effects <- structure$effects
+  children <- function(node) names(effects)[vapply(names(effects), function(o)
+    node %in% unlist(lapply(names(effects[[o]]), .predictor_constructs), use.names = FALSE), logical(1))]
+  seen <- character(); frontier <- from
+  while (length(frontier)) {
+    nxt <- setdiff(unique(unlist(lapply(frontier, children), use.names = FALSE)), seen)
+    if (to %in% nxt) return(TRUE)
+    seen <- c(seen, nxt); frontier <- nxt
+  }
+  FALSE
+}
+
+.stop_higher_order_structure <- function(model, structure) {
+  issues <- .higher_order_structure_issues(model, structure)
+  if (nrow(issues)) stop(issues$message[[1L]], call. = FALSE)
+  invisible()
+}
+
+# Causal estimands may not mix a higher-order state with its own components
+# among treatment, outcome, mediators, and adjusters.
+.refuse_higher_order_overlap <- function(association, constructs, caller) {
+  model <- association$fit$model
+  if (is.null(model) || !length(model$higher_order)) return(invisible())
+  constructs <- unique(constructs)
+  for (h in intersect(constructs, names(model$higher_order))) {
+    comps <- intersect(constructs, model$higher_order[[h]]$components)
+    if (length(comps))
+      stop(sprintf(paste0("%s() cannot combine higher-order construct '%s' with its own component '%s' ",
+        "(as treatment, outcome, mediator, or adjuster): they overlap by construction, so no causal ",
+        "contrast between them is defined."), caller, h, comps[1L]), call. = FALSE)
+  }
+  invisible()
+}

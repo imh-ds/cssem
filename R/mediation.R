@@ -307,8 +307,8 @@
 # supplied, and attach percentile bootstrap intervals when requested. Public
 # indirect_effect() (validation and reporting) is added in step 4.
 .cssem_mediation_core <- function(models, scores, structure, x, y, reliability = NULL,
-                                  delta = 1, eiv_bootstrap = 0L, seed = 1L) {
-  order <- .resolve_temporal_order(structure, names(scores))
+                                  delta = 1, eiv_bootstrap = 0L, seed = 1L, model = NULL) {
+  order <- .structural_temporal_order(structure, names(scores), model)
   if (match(x, order) >= match(y, order)) stop("x must precede y in the temporal order.", call. = FALSE)
   paths <- .structure_paths(structure, x, y)
   if (!length(paths)) stop("No directed path connects x to y in the declared structure.", call. = FALSE)
@@ -425,7 +425,8 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   }
 
   core <- .cssem_mediation_core(models, scores, association$structure, x, y,
-    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed)
+    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed,
+    model = association$fit$model)
 
   if (!is.null(mediators) && nrow(core$path_specific)) {
     keep <- vapply(strsplit(core$path_specific$mediators, ", ", fixed = TRUE),

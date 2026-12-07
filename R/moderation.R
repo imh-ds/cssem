@@ -280,7 +280,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
-  order <- .resolve_temporal_order(association$structure, all_names)
+  order <- .structural_temporal_order(association$structure, all_names, association$fit$model)
   paths <- .structure_paths(association$structure, x, y)
   if (!length(Filter(function(path) length(path) > 2L, paths))) stop("No mediating path connects x to y.", call. = FALSE)
 

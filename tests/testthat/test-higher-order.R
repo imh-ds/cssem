@@ -272,3 +272,61 @@ test_that("provenance records higher-order declarations only when present", {
   expect_null(cssem:::.cssem_provenance_model_specification(
     specify_measurement(A = ordinal("a1", "a2")))$higher_order)
 })
+
+# ---------------------------------------------------------------------------
+# Phase 3: structural and causal rules.
+
+test_that("structural rules flag measurement edges, paths, and overlapping predictors", {
+  m <- .ho_model()
+  issues <- function(...) cssem:::.higher_order_structure_issues(m, specify_structure(...))$code
+  expect_length(issues(Y ~ H + X), 0L)
+  expect_length(issues(Y ~ A + X, X ~ H), 0L)
+  expect_identical(issues(H ~ A + X), "higher_order_measurement_edge")
+  expect_identical(issues(A ~ H), "higher_order_measurement_edge")
+  expect_identical(issues(Y ~ H + B), "higher_order_overlapping_predictors")
+  expect_true("higher_order_overlapping_predictors" %in% issues(Y ~ H + X + H:B))
+  expect_identical(issues(Y ~ A, H ~ Y), "higher_order_measurement_path")
+  expect_identical(issues(X ~ H, C ~ X), "higher_order_measurement_path")
+})
+
+test_that("check_model() reports structural higher-order violations and tolerates unordered components", {
+  m <- .ho_model()
+  expect_true("higher_order_overlapping_predictors" %in% check_model(m, specify_structure(Y ~ H + A))$code)
+  expect_true("higher_order_measurement_edge" %in% check_model(m, specify_structure(H ~ A))$code)
+  clean <- check_model(m, specify_structure(Y ~ H + X, order = c("X", "H", "Y")))
+  expect_false("incomplete_temporal_order" %in% clean$code)
+  expect_equal(nrow(clean), 0L)
+  expect_identical(cssem:::.unused_components(m, specify_structure(Y ~ H + X, A ~ X)), c("B", "C"))
+})
+
+test_that("associate() enforces the rules and drops unused components from order and shadows", {
+  fit <- ho_fixture$fit
+  expect_error(associate(fit, specify_structure(Y ~ H + A)), "overlap by construction")
+  expect_error(associate(fit, specify_structure(A ~ H + X)), "measurement, not structure")
+  # No order needed: A, B, C take no part in the graph.
+  assoc <- suppressWarnings(associate(fit, specify_structure(Y ~ H + X), structural_repeats = 1L))
+  expect_identical(assoc$temporal_order, c("X", "H", "Y"))
+  shadow <- function(gaps, outcome, scope)
+    strsplit(gaps$eligible_predictors[gaps$outcome == outcome & gaps$shadow_scope == scope], " + ", fixed = TRUE)[[1L]]
+  gaps <- assoc$specification_gap
+  for (scope in c("temporal", "unrestricted"))
+    expect_false(any(c("A", "B", "C") %in% shadow(gaps, "Y", scope)))
+  expect_setequal(shadow(gaps, "Y", "unrestricted"), c("X", "H"))
+  # A component used structurally stays a shadow candidate except for its own block.
+  assoc2 <- suppressWarnings(associate(fit, specify_structure(Y ~ H, A ~ X), structural_repeats = 1L))
+  g2 <- assoc2$specification_gap
+  expect_setequal(shadow(g2, "A", "unrestricted"), c("X", "Y"))
+  expect_setequal(shadow(g2, "Y", "unrestricted"), c("X", "A", "H"))
+})
+
+test_that("mediation through a higher-order construct runs; causal estimands refuse own-block overlap", {
+  fit <- ho_fixture$fit
+  assoc <- suppressWarnings(associate(fit, specify_structure(X ~ H, Y ~ X + H), structural_repeats = 1L))
+  ie <- suppressWarnings(indirect_effect(assoc, "H", "Y"))
+  expect_true(any(is.finite(unlist(ie$path_specific[vapply(ie$path_specific, is.numeric, logical(1))]))))
+  expect_error(causal_effect(assoc, treatment = "H", outcome = "Y", adjust = "A"),
+    "cannot combine higher-order construct 'H' with its own component 'A'")
+  expect_error(causal_indirect_effect(assoc, x = "H", y = "Y", adjust = "B"),
+    "cannot combine higher-order construct 'H' with its own component 'B'")
+  expect_silent(cssem:::.refuse_higher_order_overlap(assoc, c("H", "Y", "X"), "causal_effect"))
+})

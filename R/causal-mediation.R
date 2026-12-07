@@ -76,7 +76,7 @@
 # uses the latter, so accepting a contradictory caller-supplied order would let
 # metadata grant a causal label to an estimand evaluated under a different order.
 .validate_causal_mediation_order <- function(structure, all_names, temporal_order,
-                                             paths, x, y, adjust) {
+                                             paths, x, y, adjust, model = NULL) {
   if (is.null(temporal_order)) return(FALSE)
   if (!is.character(temporal_order) || anyNA(temporal_order) ||
       any(!nzchar(temporal_order)) || anyDuplicated(temporal_order))
@@ -90,7 +90,7 @@
     stop("temporal_order must contain the treatment, outcome, every directed-path mediator, and adjust constructs.", call. = FALSE)
 
   if (!is.null(structure$order)) {
-    canonical <- .resolve_temporal_order(structure, all_names)
+    canonical <- .structural_temporal_order(structure, all_names, model)
     shared <- canonical[canonical %in% temporal_order]
     supplied_shared <- temporal_order[temporal_order %in% canonical]
     if (!identical(shared, supplied_shared))
@@ -211,6 +211,7 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
     stop("mediators must be intermediate constructs on a declared x -> y path.", call. = FALSE)
   }
   if (!length(mediators)) stop("No mediating path connects x to y; there is no indirect effect to route.", call. = FALSE)
+  .refuse_higher_order_overlap(association, c(x, y, adjust, mediators), "causal_indirect_effect")
 
   design_audit <- NULL
   if (!is.null(design)) {
@@ -251,7 +252,8 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
       paste(missing_adjust, collapse = ", "), node), call. = FALSE)
   }
 
-  .validate_causal_mediation_order(structure, all_names, temporal_order, paths, x, y, adjust)
+  .validate_causal_mediation_order(structure, all_names, temporal_order, paths, x, y, adjust,
+    model = association$fit$model)
 
   reliability <- NULL
   if (isTRUE(disattenuate)) {
@@ -262,7 +264,8 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
   core <- .cssem_mediation_core(models, scores, structure, x, y,
-    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed)
+    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed,
+    model = association$fit$model)
   if (!is.null(mediators) && nrow(core$path_specific)) {
     keep <- vapply(strsplit(core$path_specific$mediators, ", ", fixed = TRUE),
       function(path_mediators) all(path_mediators %in% mediators), logical(1))

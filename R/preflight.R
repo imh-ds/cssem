@@ -176,6 +176,8 @@ check_model <- function(model, structure = NULL) {
       action = "Assign each observed column to exactly one construct.")
   }
   .preflight_higher_order(model, add)
+  # Structural nodes may also be higher-order constructs.
+  if (is.list(model$higher_order)) construct_names <- c(construct_names, names(model$higher_order))
   if (!is.null(structure)) {
     if (!inherits(structure, "cssem_structure")) {
       add(stage = "structure", code = "invalid_structure_class",
@@ -204,14 +206,23 @@ check_model <- function(model, structure = NULL) {
             add(stage = "structure", code = "invalid_temporal_order",
               message = "The declared structural order must contain unique, non-empty names.",
               action = "Provide each construct once in order from predictors to outcomes.")
-          if (!is.null(order) && !setequal(order, construct_names))
+          # Higher-order components outside the graph need not be ordered.
+          unused <- .unused_components(model, structure)
+          if (!is.null(order) && !setequal(setdiff(order, unused), setdiff(construct_names, unused)))
             add(stage = "structure", code = "incomplete_temporal_order",
               message = "The declared structural order does not cover every measurement construct.",
               action = "Include every construct in order, or omit order for an acyclic graph.")
-          resolved <- tryCatch(.resolve_temporal_order(structure, construct_names), error = function(e) e)
+          resolved <- tryCatch(.structural_temporal_order(structure, construct_names, model), error = function(e) e)
           if (inherits(resolved, "error"))
             add(stage = "structure", code = "invalid_graph_constraints", message = conditionMessage(resolved),
               action = "Remove cycles and place each predictor before its outcome in order.")
+          issues <- .higher_order_structure_issues(model, structure)
+          for (i in seq_len(nrow(issues)))
+            add(stage = "structure", construct = issues$outcome[[i]], code = issues$code[[i]],
+              message = issues$message[[i]],
+              action = if (issues$code[[i]] %in% c("higher_order_measurement_edge", "higher_order_measurement_path"))
+                "Remove the edge or path; a higher-order construct is measured by its components." else
+                "Keep either the higher-order construct or its component as a predictor of this outcome.")
         }
       }
     }

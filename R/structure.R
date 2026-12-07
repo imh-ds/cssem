@@ -1083,6 +1083,11 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   predictor_names <- unlist(lapply(structure$effects, names), use.names = FALSE)
   declared <- unique(c(names(structure$effects), unlist(lapply(predictor_names, .predictor_constructs), use.names = FALSE)))
   if (!all(declared %in% all_names)) stop("Structural declarations must use locked construct names.", call. = FALSE)
+  .stop_higher_order_structure(fit$model, structure)
+  # Shadow benchmarks and temporal order use every locked construct except
+  # higher-order components outside the graph (measurement parts of their
+  # higher-order state); identical to all_names without higher-order blocks.
+  shadow_universe <- setdiff(all_names, .unused_components(fit$model, structure))
   fixed_shapes <- if (is.null(fixed_shapes)) NULL else .validate_fixed_shapes(fixed_shapes, structure)
   categorical_outcomes <- names(response_families)[vapply(response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))]
   if (length(categorical_outcomes)) {
@@ -1168,7 +1173,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     }
   }
   shadow_scope <- match.arg(shadow_scope); scopes <- if (shadow_scope == "both") c("temporal", "unrestricted") else shadow_scope
-  temporal_order <- if ("temporal" %in% scopes) .resolve_temporal_order(structure, all_names) else NULL
+  temporal_order <- if ("temporal" %in% scopes) .structural_temporal_order(structure, all_names, fit$model) else NULL
   folds <- if (is.null(folds)) fit$folds else as.integer(folds)
   if (length(folds) == nrow(fit$locked_scores) && length(folds) != nrow(scores)) folds <- folds[score_complete]
   if (length(folds) != nrow(scores) || length(unique(folds)) < 2L) stop("folds must assign every row to at least two validation folds.", call. = FALSE)
@@ -1272,7 +1277,10 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     }
     shadow_predictions <- list(); shadow_rows <- list()
     for (scope in scopes) {
-      shadow_predictors <- if (scope == "temporal") temporal_order[match(temporal_order, temporal_order) < match(outcome, temporal_order)] else setdiff(all_names, outcome)
+      shadow_predictors <- if (scope == "temporal") temporal_order[match(temporal_order, temporal_order) < match(outcome, temporal_order)] else setdiff(shadow_universe, outcome)
+      # A higher-order outcome's own components (or a component's own
+      # higher-order state) would predict it by construction.
+      shadow_predictors <- setdiff(shadow_predictors, .own_block_partners(fit$model, outcome))
       shadow_prediction <- if (categorical) rep(NA_real_, nrow(scores)) else
         .shadow_predictions(scores, outcome, shadow_predictors, folds)
       shadow_metrics <- if (categorical) c(r_squared = NA_real_) else
