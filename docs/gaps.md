@@ -1104,6 +1104,26 @@ better than changing CS-SEM's core method.
 clear object typing; unsupported structures are rejected explicitly. Do not
 present manually reusing scores as a validated higher-order latent model.
 
+**Progress, G16a higher-order constructs (2026-12-06):** reflective
+two-level higher-order constructs are implemented through `higher_order()` in
+[higher-order.R](../R/higher-order.R). The block is estimated jointly by
+marginal likelihood with nested one-dimensional quadrature (not by reusing
+scores). It is integrated with cross-fitting, scoring, reliability, missing-data
+accounting, measurement parameters, provenance, and the lavaan comparators.
+Structural rules reject edges or paths between a higher-order construct and its
+own components and their joint use as predictors of one outcome, with stable
+preflight codes; the causal functions refuse such combinations. A local fit
+diagnostic (`fit$higher_order_local_fit`) compares the implied component
+correlations with saturated pairwise estimates. The validation harness
+(`higher_order_manifest()`, `validate_higher_order()`, and
+`.github/workflows/higher-order-sim.yaml`) covers loading, state, and reliability
+recovery, corrected-path coverage and type I error, misspecification
+detection, and two-stage and lavaan comparators. The simulations have not been
+run, and the release-gate thresholds are provisional, so G16a stays open until
+that evidence exists. Formative or composite constructs, cross-loadings,
+correlated item errors, multiple nonlinear terms, and feedback models remain
+open. Design: decisions 006 and 007 in Relay (task CSEM-28).
+
 ## Features that should not be copied mechanically
 
 | Familiar SEM feature | Current recommendation |

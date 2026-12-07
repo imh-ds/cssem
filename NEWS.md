@@ -1,5 +1,30 @@
 # cssem (development version)
 
+## Higher-order constructs (2026-12-06)
+
+* New `higher_order()` declares a reflective second-order construct from
+  first-order constructs in `specify_measurement()`. The higher-order state and
+  its components are estimated jointly by marginal likelihood, so the
+  components' locked scores, reliabilities, and errors-in-variables corrections
+  come from the same measurement model as the higher-order state. Declaring a
+  block therefore changes its components' scores slightly;
+  `fit$higher_order_diagnostics` reports each loading and the correlation with
+  the items-only score. Two levels only; two-component blocks require
+  `equal_loadings = TRUE`.
+* `fit$higher_order_local_fit` compares each implied component correlation with
+  a saturated pairwise estimate and warns when a residual exceeds .10 in an
+  over-identified block. `construct_card()` includes it.
+* `associate()` and `check_model()` reject edges or directed paths between a
+  higher-order construct and its own components, and their joint use as
+  predictors of one outcome. `causal_effect()` and `causal_indirect_effect()`
+  refuse such combinations. Components that are not structural nodes no longer
+  need to be listed in `order`.
+* New `higher_order_manifest()` and `validate_higher_order()` simulate
+  second-order data and score loading, state, and reliability recovery,
+  corrected-path coverage and type I error, misspecification detection, and
+  two-stage and lavaan comparators. The registered simulations have not been
+  run yet, so higher-order constructs are not in `supported_envelope()`.
+
 ## Calibration of corrected-path p-values (2026-11-27)
 
 * A pre-registered simulation through the item-level workflow found that

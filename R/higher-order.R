@@ -287,8 +287,8 @@ higher_order <- function(..., equal_loadings = FALSE) {
 # Posteriors under a fitted block for the rows of data. Component columns
 # absent from data are treated as unobserved, so a component can be scored
 # from the rest of its block.
-.block_posterior <- function(block, data) {
-  Ys <- lapply(block$meta, function(m) {
+.block_item_matrices <- function(block, data) {
+  lapply(block$meta, function(m) {
     n <- nrow(data)
     Y <- do.call(cbind, lapply(seq_along(m$indicators), function(j) {
       col <- m$indicators[[j]]
@@ -298,7 +298,10 @@ higher_order <- function(..., equal_loadings = FALSE) {
     if (is.null(dim(Y))) Y <- matrix(Y, ncol = length(m$indicators))
     Y
   })
-  post <- .hierarchical_posterior(block$fitted, Ys)
+}
+
+.block_posterior <- function(block, data) {
+  post <- .hierarchical_posterior(block$fitted, .block_item_matrices(block, data))
   names(post$components) <- block$components
   post
 }
@@ -467,4 +470,55 @@ higher_order <- function(..., equal_loadings = FALSE) {
         "contrast between them is defined."), caller, h, comps[1L]), call. = FALSE)
   }
   invisible()
+}
+
+# ---------------------------------------------------------------------------
+# Phase 4: local fit diagnostic (spec "Local fit diagnostic").
+#
+# The second-order structure implies cor(theta_j, theta_k) = gamma_j gamma_k.
+# For each component pair, a saturated correlation is estimated by maximizing
+# the pairwise marginal likelihood
+#   sum_i log sum_{r,s} L_j(i, r) P_rho(r, s) L_k(i, s)
+# over rho, where P_rho is the bivariate standard normal with correlation rho
+# discretized on the block's node grid and the item parameters are held at the
+# joint estimates (a pseudo-likelihood: the item parameters were fitted under
+# the higher-order constraint). The residual is the implied minus the
+# saturated correlation. The block has K (K - 1) / 2 correlations and K free
+# loadings (one when they are equal), so the residuals carry information only
+# when that difference is positive: never for K = 2, and for K = 3 only with
+# equal loadings.
+.higher_order_local_fit_threshold <- .10
+
+.pairwise_saturated_correlation <- function(lj, lk, nodes) {
+  sj <- exp(lj - apply(lj, 1L, max)); sk <- exp(lk - apply(lk, 1L, max))
+  grid <- expand.grid(a = nodes, b = nodes)
+  objective <- function(rho) {
+    logp <- -(grid$a^2 - 2 * rho * grid$a * grid$b + grid$b^2) / (2 * (1 - rho^2))
+    P <- matrix(exp(logp - max(logp)), length(nodes)); P <- P / sum(P)
+    -sum(log(pmax(rowSums((sj %*% P) * sk), 1e-300)))
+  }
+  stats::optimize(objective, c(-.99, .99), tol = 1e-5)$minimum
+}
+
+.higher_order_local_fit <- function(block, data, threshold = .higher_order_local_fit_threshold) {
+  f <- block$fitted; comps <- block$components; K <- length(comps)
+  Ys <- .block_item_matrices(block, data)
+  log_lik <- lapply(seq_len(K), function(j) .component_log_likelihood(f$encoders[[j]], Ys[[j]], f$nodes))
+  observed <- lapply(Ys, function(Y) rowSums(!is.na(Y)) > 0L)
+  free <- if (isTRUE(f$equal_loadings)) 1L else K
+  df <- K * (K - 1L) / 2L - free
+  pairs <- utils::combn(K, 2L)
+  rows <- lapply(seq_len(ncol(pairs)), function(p) {
+    j <- pairs[1L, p]; k <- pairs[2L, p]; both <- observed[[j]] & observed[[k]]
+    saturated <- if (sum(both) >= 10L)
+      .pairwise_saturated_correlation(log_lik[[j]][both, , drop = FALSE], log_lik[[k]][both, , drop = FALSE], f$nodes) else NA_real_
+    implied <- f$gamma[[j]] * f$gamma[[k]]
+    residual <- implied - saturated
+    data.frame(higher_order = block$name, component_a = comps[[j]], component_b = comps[[k]],
+      implied_correlation = implied, saturated_correlation = saturated, residual = residual,
+      degrees_of_freedom = as.integer(df), informative = df > 0L,
+      flagged = df > 0L && is.finite(residual) && abs(residual) > threshold,
+      stringsAsFactors = FALSE)
+  })
+  do.call(rbind, rows)
 }

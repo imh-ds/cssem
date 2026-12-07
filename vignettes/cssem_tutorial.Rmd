@@ -145,6 +145,60 @@ outer <- validate_outer(model, structure, survey_data, splits, seed = 26,
 outer
 ```
 
+## Higher-order constructs
+
+A higher-order construct is a latent state that drives several first-order
+constructs, such as overall wellbeing driving emotional, social, and
+psychological wellbeing. `higher_order()` declares one from first-order
+constructs in the same `specify_measurement()` call. The block is estimated
+jointly: the higher-order state and its components share one marginal-likelihood
+measurement model, so their locked scores, reliabilities, and errors-in-variables
+corrections are consistent with each other. This differs from scoring the
+components first and then treating those scores as indicators, which carries
+their measurement error into the second-order loadings.
+
+```{r higher-order, warning=FALSE}
+make_wellbeing_data <- function(n, seed) {
+  set.seed(seed)
+  wellbeing <- stats::rnorm(n)
+  component <- function(loading) loading * wellbeing + sqrt(1 - loading^2) * stats::rnorm(n)
+  items <- function(state, prefix) {
+    out <- sapply(1:3, function(j) item5(state + stats::rnorm(n, sd = .6)))
+    colnames(out) <- paste0(prefix, 1:3)
+    out
+  }
+  data.frame(items(component(.8), "emo"), items(component(.7), "soc"),
+    items(component(.6), "psy"))
+}
+wellbeing_data <- make_wellbeing_data(200L, 31L)
+wellbeing_model <- specify_measurement(
+  Emotional = ordinal("emo1", "emo2", "emo3"),
+  Social = ordinal("soc1", "soc2", "soc3"),
+  Psychological = ordinal("psy1", "psy2", "psy3"),
+  Wellbeing = higher_order("Emotional", "Social", "Psychological"),
+  folds = 2
+)
+wellbeing_fit <- fit_states(wellbeing_model, wellbeing_data, seed = 32, iterations = 4)
+measurement_parameters(wellbeing_fit, "Wellbeing")
+wellbeing_fit$higher_order_local_fit
+```
+
+`measurement_parameters()` reports each component's second-order loading. The
+local fit table compares the correlation each pair of components should have
+under the higher-order model with a saturated estimate; residuals above .10 are
+flagged. With three components and free loadings the model reproduces every
+correlation, so the table has no degrees of freedom and flags nothing. The check
+becomes informative with four or more components, or three with
+`equal_loadings = TRUE`. A two-component block requires `equal_loadings = TRUE`.
+
+In the structural model, a higher-order construct can be a predictor, outcome,
+mediator, or moderator. Paths between it and its own components are rejected,
+because that relationship is measurement, not structure. So is using both as
+predictors of the same outcome: the coefficients would not be interpretable.
+Components that do not appear in the structure need not be listed in `order`.
+Recovery and coverage simulations for higher-order constructs are registered but
+have not yet been run; see [`capabilities.md`](../docs/capabilities.md).
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

@@ -209,7 +209,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   # Higher-order blocks: one joint encoder per training fold scores the held-out
   # fold for every component and the higher-order state (spec D2: component
   # locked scores come from the joint model).
-  block_encoders <- list(); block_diagnostics <- list()
+  block_encoders <- list(); block_diagnostics <- list(); block_local_fit <- list()
   for (h in names(blocks)) {
     comps <- blocks[[h]]$components
     levels_h <- stats::setNames(lapply(comps, function(cn) {
@@ -257,8 +257,18 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       warning(sprintf(paste0("Higher-order construct '%s': loading for %s reached the %.2f bound; ",
         "the component is indistinguishable from the higher-order state at this quadrature resolution."),
         h, paste(comps[full_block$fitted$boundary_loading], collapse = ", "), .higher_order_gamma_bound), call. = FALSE)
+    local_fit <- .higher_order_local_fit(full_block, data)
+    block_local_fit[[h]] <- local_fit
+    if (any(local_fit$flagged)) {
+      bad <- local_fit[local_fit$flagged, , drop = FALSE]
+      warning(sprintf(paste0("Higher-order construct '%s' does not reproduce the correlation between %s: ",
+        "|implied - saturated| exceeds %.2f (see fit$higher_order_local_fit)."), h,
+        paste(sprintf("%s and %s", bad$component_a, bad$component_b), collapse = "; "),
+        .higher_order_local_fit_threshold), call. = FALSE)
+    }
   }
   higher_order_diagnostics <- if (length(block_diagnostics)) do.call(rbind, unname(block_diagnostics)) else NULL
+  higher_order_local_fit <- if (length(block_local_fit)) do.call(rbind, unname(block_local_fit)) else NULL
   # Reaching the EM cap is otherwise visible only in fit$measurement_engine, so
   # say so. The classed condition lets simulation harnesses, which record
   # convergence themselves, muffle it.
@@ -346,6 +356,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     # when the model declares none).
     higher_order_encoders = if (length(block_encoders)) block_encoders else NULL,
     higher_order_diagnostics = higher_order_diagnostics,
+    higher_order_local_fit = higher_order_local_fit,
     # The standardization applied to the out-of-fold scores, retained so that
     # score_states() can put new records on the same scale as locked_scores.
     score_center = centers, score_scale = scales_raw,
@@ -573,8 +584,15 @@ construct_card <- function(fit, construct) {
   h <- .higher_order_block(fit$model, construct)
   if (is.null(h) || is.null(fit$higher_order_diagnostics)) return(NULL)
   rows <- fit$higher_order_diagnostics[fit$higher_order_diagnostics$higher_order == h, , drop = FALSE]
+  local_fit <- fit$higher_order_local_fit
+  if (!is.null(local_fit)) {
+    local_fit <- local_fit[local_fit$higher_order == h, , drop = FALSE]
+    if (!identical(h, construct))
+      local_fit <- local_fit[local_fit$component_a == construct | local_fit$component_b == construct, , drop = FALSE]
+  }
   list(higher_order = h, role = if (identical(h, construct)) "higher_order" else "component",
-    loadings = if (identical(h, construct)) rows else rows[rows$component == construct, , drop = FALSE])
+    loadings = if (identical(h, construct)) rows else rows[rows$component == construct, , drop = FALSE],
+    local_fit = local_fit)
 }
 
 #' Return exploratory leave-one-item-out residual correlations

@@ -330,3 +330,57 @@ test_that("mediation through a higher-order construct runs; causal estimands ref
     "cannot combine higher-order construct 'H' with its own component 'B'")
   expect_silent(cssem:::.refuse_higher_order_overlap(assoc, c("H", "Y", "X"), "causal_effect"))
 })
+
+# ---------------------------------------------------------------------------
+# Phase 4: local fit diagnostic and validation harness.
+
+test_that("the pairwise saturated correlation recovers a known correlation", {
+  set.seed(3); n <- 3000L; rho <- .6; nodes <- seq(-4, 4, length.out = 31L)
+  a <- stats::rnorm(n); b <- rho * a + sqrt(1 - rho^2) * stats::rnorm(n)
+  lik <- function(theta) {
+    x <- cbind(theta + stats::rnorm(n, sd = .5), theta + stats::rnorm(n, sd = .5))
+    stats::dnorm(x[, 1L], outer(rep(1, n), nodes), .5, log = TRUE) +
+      stats::dnorm(x[, 2L], outer(rep(1, n), nodes), .5, log = TRUE)
+  }
+  expect_equal(.pairwise_saturated_correlation(lik(a), lik(b), nodes), rho, tolerance = .05)
+})
+
+test_that("the local fit diagnostic reports residuals and flags only identified misfit", {
+  fit <- ho_fixture$fit
+  local_fit <- fit$higher_order_local_fit
+  expect_named(local_fit, c("higher_order", "component_a", "component_b", "implied_correlation",
+    "saturated_correlation", "residual", "degrees_of_freedom", "informative", "flagged"))
+  expect_equal(nrow(local_fit), 3L)
+  # Three free loadings reproduce three correlations exactly: nothing to test.
+  expect_true(all(local_fit$degrees_of_freedom == 0L) && !any(local_fit$informative | local_fit$flagged))
+  expect_equal(local_fit$residual, local_fit$implied_correlation - local_fit$saturated_correlation)
+  expect_true(all(abs(local_fit$saturated_correlation - local_fit$implied_correlation) < .2))
+  expect_equal(nrow(construct_card(fit, "A")$higher_order$local_fit), 2L)
+
+  # Equal loadings far below the data's correlations leave two degrees of
+  # freedom and large residuals.
+  block <- fit$higher_order_encoders$H
+  block$fitted$equal_loadings <- TRUE; block$fitted$gamma <- rep(.2, 3L)
+  misfit <- .higher_order_local_fit(block, ho_fixture$sim$data)
+  expect_true(all(misfit$informative) && all(misfit$degrees_of_freedom == 2L))
+  expect_true(all(misfit$flagged))
+})
+
+test_that("the higher-order validation manifest and generator are well formed", {
+  screening <- higher_order_manifest("screening")
+  full <- higher_order_manifest("full")
+  expect_true(all(c("scenario", "n", "components", "gamma_pattern", "beta", "misspecification",
+    "loading", "items") %in% names(full)))
+  expect_equal(nrow(full), 3L * 3L * 3L * 2L + 4L)
+  expect_false(anyDuplicated(full$scenario) > 0L)
+  expect_true(all(screening$scenario %in% c("k3_mixed", "k2_equal", "k4_null_effect", "k4_uncaused", "k4_cross_loading")))
+  generated <- .higher_order_validation_data(400L, 4L, "mixed", .3, "none", seed = 5L)
+  expect_identical(generated$components, c("A", "B", "C", "D"))
+  expect_equal(unname(generated$truth$gamma), c(.9, .7, .5, .7))
+  expect_true(all(unlist(generated$data) %in% 1:5))
+  expect_identical(generated$model$higher_order$H$components, generated$components)
+  expect_equal(stats::cor(generated$truth$eta, generated$truth$theta[, 1L]), .9, tolerance = .05)
+  expect_true(generated$model$higher_order$H$equal_loadings == FALSE)
+  expect_true(.higher_order_validation_data(200L, 2L, "high", 0, seed = 1L)$model$higher_order$H$equal_loadings)
+  expect_error(validate_higher_order(data.frame(scenario = "x")), "missing required")
+})
