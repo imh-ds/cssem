@@ -67,8 +67,13 @@ test_that("unique_effects() detects an item-specific effect and reports every it
   expect_true(all(c("outcome", "construct", "unit", "coefficient", "se", "ci_low", "ci_high", "p_value",
     "p_holm", "delta_r2_heldout", "delta_r2_se", "residual_dependence_max", "multidimensionality_flag",
     "n_used", "inference", "status", "reason") %in% names(out)))
-  items <- out[out$construct == "X", , drop = FALSE]
+  items <- out[out$construct == "X" & out$unit != "(omnibus)", , drop = FALSE]
   expect_identical(items$unit, paste0("x", 1:4))
+  omnibus <- out[out$construct == "X" & out$unit == "(omnibus)", , drop = FALSE]
+  expect_equal(nrow(omnibus), 1L)
+  expect_identical(omnibus$inference, "hc3_wald_chisq_df3")
+  expect_lt(omnibus$p_value, .01)
+  expect_gt(omnibus$delta_r2_heldout, 0)
   expect_true(all(items$status == "available"))
   expect_identical(which.min(items$p_value), 1L)
   expect_lt(items$p_holm[[1L]], .01)
@@ -85,6 +90,7 @@ test_that("unique_effects() detects an item-specific effect and reports every it
 test_that("unique_effects() supports the bootstrap and filters by construct", {
   out <- unique_effects(ue_association, construct = "X", bootstrap = 49L, seed = 5L)
   expect_identical(unique(out$construct), "X")
+  out <- out[out$unit != "(omnibus)", , drop = FALSE]
   expect_true(all(out$inference == "bootstrap_percentile"))
   expect_true(all(out$ci_low <= out$coefficient & out$coefficient <= out$ci_high))
   expect_error(unique_effects(ue_association, outcome = "Nope"), "Unknown structural outcome")
@@ -99,6 +105,50 @@ test_that("unique_effects() refuses nonlinear equations and fits without item ro
   expect_true(all(out$status == "unavailable"))
   expect_match(out$reason[out$construct == "X"][[1L]], "nonlinear")
   no_data <- ue_association; no_data$fit$data <- NULL
-  expect_error(unique_effects(no_data), "retain_data")
+  expect_match(unique_effects(no_data, units = "item")$reason[[1L]], "retain_data")
   expect_error(unique_effects(list()), "cssem_association")
+})
+
+# Phase 2: component level.
+
+ue_ho_association <- local({
+  set.seed(21); n <- 500L; gamma <- c(.8, .7, .6)
+  eta <- stats::rnorm(n); u <- matrix(stats::rnorm(n * 3L), n)
+  theta <- sapply(1:3, function(k) gamma[k] * eta + sqrt(1 - gamma[k]^2) * u[, k])
+  y <- .4 * eta + .6 * u[, 1L] + stats::rnorm(n, sd = .5)
+  data <- do.call(cbind, c(lapply(1:3, function(k) .higher_order_items(theta[, k], letters[k], .75, 4L)),
+    list(.higher_order_items(y / stats::sd(y), "y", .75, 4L))))
+  model <- specify_measurement(A = ordinal(paste0("a", 1:4)), B = ordinal(paste0("b", 1:4)),
+    C = ordinal(paste0("c", 1:4)), Y = ordinal(paste0("y", 1:4)), H = higher_order("A", "B", "C"), folds = 2L)
+  fit <- suppressWarnings(fit_states(model, data, seed = 4L, iterations = 3L, retain_data = FALSE))
+  associate(fit, specify_structure(Y ~ H), structural_repeats = 1L, seed = 4L,
+    fixed_shapes = list(Y = c(H = "linear")))
+})
+
+test_that("component-level unique effects find the component with a specific effect", {
+  all_rows <- unique_effects(ue_ho_association)
+  expect_identical(all_rows$unit[[1L]], "(omnibus)")
+  expect_lt(all_rows$p_value[[1L]], .01)
+  expect_identical(all_rows$inference[[1L]], "hc3_wald_chisq_df2")
+  out <- all_rows[-1L, , drop = FALSE]
+  expect_identical(out$level, rep("component", 3L))
+  expect_identical(out$unit, c("A", "B", "C"))
+  expect_true(all(out$status == "available"))
+  expect_identical(which.min(out$p_value), 1L)
+  expect_lt(out$p_holm[[1L]], .01)
+  expect_gt(out$latent_estimate[[1L]], 0)
+  expect_true(all(out$latent_ci_low <= out$latent_estimate & out$latent_estimate <= out$latent_ci_high))
+  expect_true(all(out$unit_reliability > 0 & out$unit_reliability < 1))
+  expect_true(all(is.na(out$multidimensionality_flag)))
+  expect_output(print(all_rows), "specific factor")
+  expect_output(print(all_rows), "omnibus")
+})
+
+test_that("item-level requests for a higher-order construct are refused with a pointer to components", {
+  out <- unique_effects(ue_ho_association, units = "item")
+  expect_true(all(out$status == "unavailable"))
+  expect_match(out$reason[[1L]], "units = \"component\"")
+  fit <- ue_ho_association$fit
+  expect_error(associate(fit, specify_structure(Y ~ H + A), structural_repeats = 1L),
+    'unique_effects(units = "component")', fixed = TRUE)
 })

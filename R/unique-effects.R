@@ -109,9 +109,10 @@
   out
 }
 
-# Why a construct's items cannot be assessed against an outcome; NULL if they can.
-.unique_item_ineligibility <- function(association, outcome, construct) {
-  fit <- association$fit; model <- fit$model
+# Why an outcome equation cannot carry unique effects; NULL if it can. Every
+# term must be a linear main effect of a Gaussian outcome: the
+# conditional-expectation argument needs the equation to be correctly specified.
+.unique_equation_ineligibility <- function(association, outcome) {
   family <- .structural_family(association$response_families[[outcome]])
   if (family$family != "gaussian") return("categorical structural outcome (the conditional-expectation argument needs a linear Gaussian equation)")
   shapes <- association$full_models[[outcome]]$shapes
@@ -120,11 +121,20 @@
   if (any(unlist(shapes) != "linear"))
     return(sprintf("the outcome equation has a nonlinear selected shape (%s); refit with fixed_shapes = linear",
       paste(sprintf("%s: %s", names(shapes)[unlist(shapes) != "linear"], unlist(shapes)[unlist(shapes) != "linear"]), collapse = ", ")))
+  NULL
+}
+
+# Why a construct's items cannot be assessed against an outcome; NULL if they can.
+.unique_item_ineligibility <- function(association, outcome, construct) {
+  reason <- .unique_equation_ineligibility(association, outcome)
+  if (!is.null(reason)) return(reason)
+  model <- association$fit$model
   if (!is.null(model$higher_order) && !is.null(.higher_order_block(model, construct)))
-    return("higher-order block constructs are handled at the component level (planned)")
+    return("item level is not available for higher-order blocks; use units = \"component\" for the components of a higher-order construct")
   spec <- model$constructs[[construct]]
   if (isTRUE(spec$manifest)) return("manifest covariate (no items)")
   if (length(spec$indicators) < 3L) return("fewer than three items")
+  if (is.null(association$fit$data)) return("the fit has no item rows; refit with fit_states(retain_data = TRUE)")
   NULL
 }
 
@@ -136,6 +146,46 @@
   e <- fit$residuals / (1 - pmin(h, .9999))
   V <- XtX_inv %*% crossprod(X * e) %*% XtX_inv
   c(estimate = unname(fit$coefficients[[column]]), se = sqrt(V[column, column]))
+}
+
+.hc3_vcov <- function(X, y) {
+  fit <- stats::lm.fit(X, y)
+  if (fit$rank < ncol(X)) return(NULL)
+  XtX_inv <- chol2inv(qr.R(fit$qr))[order(fit$qr$pivot), order(fit$qr$pivot)]
+  h <- rowSums((X %*% XtX_inv) * X)
+  e <- fit$residuals / (1 - pmin(h, .9999))
+  list(coefficients = fit$coefficients, vcov = XtX_inv %*% crossprod(X * e) %*% XtX_inv)
+}
+
+# Omnibus test that the block adds nothing beyond the construct. A block of J
+# units plus the construct score has J + 1 terms but only J dimensions of item
+# (or component) information, so the units' effects are jointly identified only
+# up to one constraint: the test uses J - 1 of them (all but the last) and has
+# J - 1 degrees of freedom. HC3 Wald test; held-out increment of the same model.
+.unique_omnibus <- function(y, base_terms, R, folds, groups, repeats, seed) {
+  R <- R[, -ncol(R), drop = FALSE]
+  if (!ncol(R)) return(NULL)
+  keep <- is.finite(y) & apply(is.finite(base_terms), 1L, all) & apply(is.finite(R), 1L, all)
+  base <- cbind(1, base_terms[keep, , drop = FALSE]); augmented <- cbind(base, R[keep, , drop = FALSE])
+  if (sum(keep) < ncol(augmented) + 10L) return(NULL)
+  hc <- .hc3_vcov(augmented, y[keep])
+  if (is.null(hc)) return(NULL)
+  index <- (ncol(base) + 1L):ncol(augmented)
+  b <- hc$coefficients[index]; V <- hc$vcov[index, index, drop = FALSE]
+  statistic <- tryCatch(drop(t(b) %*% solve(V, b)), error = function(e) NA_real_)
+  g <- if (is.null(groups)) NULL else groups[keep]
+  dr2 <- .heldout_delta_r2(base, augmented, y[keep], .structural_fold_sets(folds[keep], repeats, seed, groups = g))
+  list(statistic = statistic, df = length(index),
+    p = if (is.finite(statistic)) stats::pchisq(statistic, length(index), lower.tail = FALSE) else NA_real_,
+    delta_r2 = dr2, n = sum(keep))
+}
+
+.unique_omnibus_row <- function(outcome, construct, level, o) {
+  row <- .unique_unavailable_row(outcome, construct, "(omnibus)", NA_character_, level)
+  row$status <- "available"; row$p_value <- o$p; row$p_holm <- o$p
+  row$delta_r2_heldout <- o$delta_r2[["mean"]]; row$delta_r2_se <- o$delta_r2[["se"]]
+  row$n_used <- o$n; row$inference <- sprintf("hc3_wald_chisq_df%d", o$df)
+  row
 }
 
 .heldout_delta_r2 <- function(base, augmented, y, fold_sets) {
@@ -165,23 +215,127 @@
   list(ci = ci, p = .bootstrap_percentile_p(draws), se = if (length(draws) > 1L) stats::sd(draws) else NA_real_)
 }
 
-.unique_unavailable_row <- function(outcome, construct, unit, reason) {
-  data.frame(outcome = outcome, construct = construct, unit = unit, level = "item",
+.unique_unavailable_row <- function(outcome, construct, unit, reason, level = "item") {
+  data.frame(outcome = outcome, construct = construct, unit = unit, level = rep(level, length(unit)),
     coefficient = NA_real_, se = NA_real_, ci_low = NA_real_, ci_high = NA_real_,
     p_value = NA_real_, p_holm = NA_real_, delta_r2_heldout = NA_real_, delta_r2_se = NA_real_,
-    residual_dependence_max = NA_real_, multidimensionality_flag = NA, n_used = NA_integer_,
+    latent_estimate = NA_real_, latent_ci_low = NA_real_, latent_ci_high = NA_real_, unit_reliability = NA_real_,
+    residual_dependence_max = NA_real_, multidimensionality_flag = NA, n_used = rep(NA_integer_, length(unit)),
     inference = NA_character_, status = "unavailable", reason = reason, stringsAsFactors = FALSE)
 }
 
-#' Estimate the unique effects of items beyond their construct
+# Fit y ~ base + r: the coefficient on r with its interval and p-value, and the
+# held-out increment. Returns NULL when there are too few complete rows.
+.unique_estimate <- function(y, base_terms, r, folds, groups, repeats, bootstrap, seed, level) {
+  keep <- is.finite(r) & is.finite(y) & apply(is.finite(base_terms), 1L, all)
+  base <- cbind(1, base_terms[keep, , drop = FALSE]); augmented <- cbind(base, r[keep])
+  column <- ncol(augmented)
+  if (sum(keep) < ncol(augmented) + 10L) return(NULL)
+  g <- if (is.null(groups)) NULL else groups[keep]
+  if (bootstrap > 0L) {
+    boot <- .unique_bootstrap(augmented, y[keep], column, bootstrap, seed, g, level)
+    est <- stats::lm.fit(augmented, y[keep])$coefficients[[column]]
+    se <- boot$se; ci <- boot$ci; p <- boot$p; inference <- "bootstrap_percentile"
+  } else {
+    hc <- .hc3_coefficient(augmented, y[keep], column)
+    est <- hc[["estimate"]]; se <- hc[["se"]]
+    z <- stats::qnorm((1 + level) / 2)
+    ci <- c(est - z * se, est + z * se); p <- 2 * stats::pnorm(-abs(est / se)); inference <- "hc3"
+  }
+  dr2 <- .heldout_delta_r2(base, augmented, y[keep], .structural_fold_sets(folds[keep], repeats, seed, groups = g))
+  list(estimate = unname(est), se = unname(se), ci = ci, p = unname(p), inference = inference,
+    delta_r2 = dr2, n = sum(keep))
+}
+
+.unique_available_row <- function(outcome, construct, unit, level, e) {
+  data.frame(outcome = outcome, construct = construct, unit = unit, level = level,
+    coefficient = e$estimate, se = e$se, ci_low = e$ci[[1L]], ci_high = e$ci[[2L]],
+    p_value = e$p, p_holm = NA_real_, delta_r2_heldout = e$delta_r2[["mean"]], delta_r2_se = e$delta_r2[["se"]],
+    latent_estimate = NA_real_, latent_ci_low = NA_real_, latent_ci_high = NA_real_, unit_reliability = NA_real_,
+    residual_dependence_max = NA_real_, multidimensionality_flag = NA, n_used = e$n,
+    inference = e$inference, status = "available", reason = NA_character_, stringsAsFactors = FALSE)
+}
+
+.holm_within <- function(block) {
+  ok <- block$status == "available" & is.finite(block$p_value)
+  block$p_holm[ok] <- stats::p.adjust(block$p_value[ok], "holm")
+  block
+}
+
+# Raw-scale (latent-unit) out-of-fold scores for the association's rows.
+.raw_locked <- function(fit, rows, construct) {
+  fit$locked_scores[[construct]][rows] * fit$score_scale[[construct]] + fit$score_center[[construct]]
+}
+
+# Component-level unique effects of a higher-order construct h for one outcome.
+# The specific factor u_k = (theta_k - gamma_k eta) / sqrt(1 - gamma_k^2) is
+# estimated by its posterior mean, (E[theta_k | items] - gamma_k E[eta | items])
+# / sqrt(1 - gamma_k^2), from the out-of-fold joint posterior means. Hhat and
+# uhat_k are posterior means under the same joint posterior, so their
+# measurement errors are orthogonal to both scores (Berkson form): regressing
+# the raw outcome score on raw Hhat and uhat_k needs no errors-in-variables
+# correction for the predictors (a diagonal classical correction would be wrong,
+# because the two errors are correlated). The raw outcome score is shrunk by
+# its reliability, so the latent coefficient is the raw coefficient divided by
+# the outcome reliability. Other constructs in the equation are scored from
+# their own items only; with them correlated with the block, this is an
+# approximation the validation covers.
+.unique_component_rows <- function(association, y_name, h, predictors, rows_in_fit, folds, groups,
+                                   repeats, bootstrap, seed, level) {
+  fit <- association$fit
+  comps <- fit$model$higher_order[[h]]$components
+  reason <- .unique_equation_ineligibility(association, y_name)
+  if (is.null(fit$higher_order_diagnostics)) reason <- "the fit has no higher-order diagnostics"
+  if (!is.null(reason)) return(.unique_unavailable_row(y_name, h, comps, reason, "component"))
+  diagnostics <- fit$higher_order_diagnostics[fit$higher_order_diagnostics$higher_order == h, , drop = FALSE]
+  y_raw <- .raw_locked(fit, rows_in_fit, y_name)
+  base_raw <- vapply(predictors, function(p) .raw_locked(fit, rows_in_fit, p), numeric(length(rows_in_fit)))
+  if (is.null(dim(base_raw))) base_raw <- matrix(base_raw, ncol = length(predictors))
+  h_raw <- .raw_locked(fit, rows_in_fit, h)
+  outcome_reliability <- unname(fit$reliability[[y_name]])
+  sd_y <- stats::sd(y_raw, na.rm = TRUE)
+  U <- vapply(seq_along(comps), function(k) {
+    gamma <- diagnostics$loading[diagnostics$component == comps[[k]]]
+    (.raw_locked(fit, rows_in_fit, comps[[k]]) - gamma * h_raw) / sqrt(1 - gamma^2)
+  }, numeric(length(rows_in_fit)))
+  if (is.null(dim(U))) U <- matrix(U, ncol = length(comps))
+  block <- do.call(rbind, lapply(seq_along(comps), function(k) {
+    u <- U[, k]
+    e <- .unique_estimate(y_raw, base_raw, u, folds, groups, repeats, bootstrap, seed + k, level)
+    if (is.null(e)) return(.unique_unavailable_row(y_name, h, comps[[k]], "too few complete rows", "component"))
+    sd_u <- stats::sd(u, na.rm = TRUE)
+    latent <- if (is.finite(outcome_reliability) && outcome_reliability > 0)
+      c(e$estimate, e$ci) / outcome_reliability else rep(NA_real_, 3L)
+    # Report the observed-scale coefficient per SD of uhat with the outcome
+    # standardized, matching the item rows; the held-out increment was computed
+    # on the raw outcome, so rescale it to a share of standardized variance (it
+    # is already a share of Var(y)).
+    standardized <- e; scale_factor <- sd_u / sd_y
+    standardized$estimate <- e$estimate * scale_factor; standardized$se <- e$se * scale_factor
+    standardized$ci <- e$ci * scale_factor
+    row <- .unique_available_row(y_name, h, comps[[k]], "component", standardized)
+    row$latent_estimate <- latent[[1L]]; row$latent_ci_low <- latent[[2L]]; row$latent_ci_high <- latent[[3L]]
+    row$unit_reliability <- stats::var(u, na.rm = TRUE)
+    row
+  }))
+  block <- .holm_within(block)
+  omnibus <- .unique_omnibus(y_raw, base_raw, U, folds, groups, repeats, seed)
+  if (!is.null(omnibus)) block <- rbind(.unique_omnibus_row(y_name, h, "component", omnibus), block)
+  block
+}
+
+#' Estimate the unique effects of items and components beyond their construct
 #'
-#' For each item of a construct that linearly predicts a Gaussian outcome in an
-#' association, tests whether the item predicts the outcome beyond the
-#' construct. The item enters as its leave-one-item-out predictive residual:
-#' the observed response minus the response the fitted measurement model
-#' expects from the construct's other items, computed with item parameters
-#' estimated out of fold. The residual is added to the outcome's equation
-#' alongside the locked construct scores.
+#' For a construct that linearly predicts a Gaussian outcome in an association,
+#' tests whether each of its items predicts the outcome beyond the construct
+#' (`units = "item"`) and, for a [higher_order()] construct, whether each
+#' first-order component does (`units = "component"`).
+#'
+#' **Items.** An item enters as its leave-one-item-out predictive residual: the
+#' observed response minus the response the fitted measurement model expects
+#' from the construct's other items, computed with item parameters estimated
+#' out of fold. The residual is added to the outcome's equation alongside the
+#' locked construct scores.
 #'
 #' The test of a zero unique effect does not need a measurement-error
 #' correction. A locked score is the posterior mean of the construct given
@@ -191,20 +345,48 @@
 #' item, together with the raw item does not have this property and finds
 #' spurious unique effects whenever item loadings differ.
 #'
-#' The coefficient describes the residual, which mixes the item's specific
-#' content with its random error. With one measurement occasion the two cannot
-#' be separated, so the coefficient is a lower bound on any association of the
-#' item's specific content with the outcome, not a disattenuated effect. A large
-#' unique effect together with a large residual correlation between the item
-#' and another item of the construct (`multidimensionality_flag`) more likely
-#' indicates a second dimension than item-specific content. Results are
-#' associational.
+#' The item coefficient describes the residual, which mixes the item's
+#' specific content with its random error. With one measurement occasion the
+#' two cannot be separated, so the coefficient is a lower bound on any
+#' association of the item's specific content with the outcome, not a
+#' disattenuated effect. A large unique effect together with local dependence
+#' between the item and another item of the construct
+#' (`multidimensionality_flag`) more likely indicates a second dimension than
+#' item-specific content.
 #'
-#' @param association A `cssem_association` from [associate()], fitted from a
-#'   [fit_states()] object made with `retain_data = TRUE`.
-#' @param outcome Optional outcome names; defaults to every Gaussian outcome.
+#' **Components.** A component's specific factor, the part of the component
+#' not explained by the higher-order state, enters through its out-of-fold
+#' posterior mean from the joint higher-order model. Because the higher-order
+#' score and the specific-factor score are posterior means from the same
+#' model, the regression on them needs no measurement-error correction for the
+#' predictors, and `latent_estimate` (the raw coefficient divided by the
+#' outcome's reliability) estimates the effect of the latent specific factor on
+#' the latent outcome, both standardized. Its interval treats the outcome
+#' reliability as fixed. Other constructs in the equation are scored from their
+#' own items, so with them correlated with the higher-order block the latent
+#' estimate is approximate. Component-level effects do not need item rows.
+#'
+#' **Which unit, and the omnibus row.** A construct score plus one term per
+#' unit (item residual or specific factor) has one more term than the block has
+#' dimensions of information, so the units' effects are not jointly identified.
+#' Each unit's row is estimated one at a time, as if the other units had no
+#' unique effect. Each is a valid test of the null that the outcome depends on
+#' the block only through the construct, but when one unit has a real effect
+#' its siblings show smaller, opposite-signed estimates. These are an artifact
+#' of the identification, not effects of their own. The first row of each
+#' block, unit `"(omnibus)"`, is the identified question: an HC3 Wald test
+#' that the block adds anything beyond the construct (degrees of freedom one
+#' fewer than the units), with its held-out increment. Read the per-unit rows
+#' as locating the effect under the assumption that one unit carries it.
+#'
+#' Results are associational.
+#'
+#' @param association A `cssem_association` from [associate()]. Item-level
+#'   effects need a [fit_states()] object made with `retain_data = TRUE`.
+#' @param outcome Optional outcome names; defaults to every outcome.
 #' @param construct Optional construct names; defaults to every construct
 #'   predicting the chosen outcomes.
+#' @param units `"item"`, `"component"`, or both (the default).
 #' @param bootstrap Respondent (or cluster) bootstrap replicates for the
 #'   interval and p-value. `0` (default) uses the HC3 sandwich standard error
 #'   and a normal interval.
@@ -212,22 +394,25 @@
 #' @param seed Seed for the bootstrap and the held-out fold repeats; defaults
 #'   to the association's seed.
 #' @return A `cssem_unique_effects` data frame with one row per outcome,
-#'   construct, and item: the standardized `coefficient` on the residual (per
-#'   standard deviation of the residual, outcome standardized), `se`, interval,
-#'   `p_value`, `p_holm` (Holm-adjusted within outcome and construct),
-#'   `delta_r2_heldout` (mean drop in held-out mean squared error from adding the
-#'   residual, as a share of outcome variance, over the association's repeated
-#'   structural folds) with `delta_r2_se`, `residual_dependence_max` and
-#'   `multidimensionality_flag` (the largest absolute local-dependence
-#'   correlation with another item of the construct, flagged at .15 or more
-#'   (provisional):
-#'   the out-of-fold correlation of leave-two-out residuals net of the
-#'   covariance the measurement model implies for that pair, so near zero under
-#'   local independence), `n_used`, and `status`/`reason`.
-#'   Ineligible combinations have `status = "unavailable"` and a reason: a
-#'   categorical outcome, a nonlinear or interaction term in the equation, a
-#'   higher-order block construct, a manifest covariate, or fewer than three
-#'   items.
+#'   construct, and unit (item or component), preceded for each outcome and
+#'   construct by an `"(omnibus)"` row (see Details): `level`; the standardized
+#'   `coefficient` (per standard deviation of the residual or specific-factor
+#'   score, outcome standardized), `se`, interval, `p_value`, `p_holm`
+#'   (Holm-adjusted within outcome and construct); `delta_r2_heldout` (mean
+#'   drop in held-out mean squared error from adding the unit, as a share of
+#'   outcome variance, over the association's repeated structural folds) with
+#'   `delta_r2_se`; for components, `latent_estimate` with `latent_ci_low` and
+#'   `latent_ci_high` and `unit_reliability` (the variance of the
+#'   specific-factor posterior mean, its marginal reliability); for items,
+#'   `residual_dependence_max` and `multidimensionality_flag` (the largest
+#'   absolute local-dependence correlation with another item of the construct,
+#'   flagged at .15 or more, provisional: the out-of-fold correlation of
+#'   leave-two-out residuals net of the covariance the measurement model implies
+#'   for that pair, so near zero under local independence); `n_used`; and
+#'   `status`/`reason`. Ineligible combinations have `status = "unavailable"`
+#'   and a reason: a categorical outcome, a nonlinear or interaction term in
+#'   the equation, items of a higher-order block, a manifest covariate, fewer
+#'   than three items, or a fit without item rows.
 #' @examples
 #' \donttest{
 #' set.seed(1)
@@ -247,13 +432,14 @@
 #' unique_effects(association)
 #' }
 #' @export
-unique_effects <- function(association, outcome = NULL, construct = NULL, bootstrap = 0L,
+unique_effects <- function(association, outcome = NULL, construct = NULL,
+                           units = c("item", "component"), bootstrap = 0L,
                            level = .95, seed = NULL) {
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   if (!is.null(association$constraints) && isTRUE(association$constraints$active))
     stop("unique_effects() does not support constrained associations.", call. = FALSE)
+  units <- match.arg(units, several.ok = TRUE)
   fit <- association$fit
-  if (is.null(fit$data)) stop("Item-level unique effects need the item rows; refit with fit_states(retain_data = TRUE).", call. = FALSE)
   bootstrap <- as.integer(bootstrap)
   if (is.na(bootstrap) || bootstrap < 0L) stop("bootstrap must be a non-negative integer.", call. = FALSE)
   if (!is.numeric(level) || length(level) != 1L || level <= 0 || level >= 1) stop("level must be between zero and one.", call. = FALSE)
@@ -270,6 +456,7 @@ unique_effects <- function(association, outcome = NULL, construct = NULL, bootst
   groups <- if (!is.null(fit$cluster_ids) && length(fit$cluster_ids) == nrow(fit$locked_scores)) fit$cluster_ids[rows_in_fit] else NULL
   folds <- if (length(association$folds) == nrow(scores)) association$folds else fit$folds[rows_in_fit]
   repeats <- if (is.null(association$structural_repeats)) 1L else association$structural_repeats
+  higher_order <- names(fit$model$higher_order)
   residual_cache <- list()
   out <- list()
   for (y_name in outcomes) {
@@ -277,11 +464,16 @@ unique_effects <- function(association, outcome = NULL, construct = NULL, bootst
     focal <- unique(unlist(lapply(predictors, .predictor_constructs), use.names = FALSE))
     if (!is.null(construct)) focal <- intersect(focal, construct)
     for (x_name in focal) {
-      units <- if (isTRUE(fit$model$constructs[[x_name]]$manifest) || is.null(fit$model$constructs[[x_name]]))
+      if ("component" %in% units && x_name %in% higher_order) {
+        out[[length(out) + 1L]] <- .unique_component_rows(association, y_name, x_name,
+          intersect(predictors, names(scores)), rows_in_fit, folds, groups, repeats, bootstrap, seed, level)
+      }
+      if (!"item" %in% units || (x_name %in% higher_order && "component" %in% units)) next
+      item_units <- if (isTRUE(fit$model$constructs[[x_name]]$manifest) || is.null(fit$model$constructs[[x_name]]))
         x_name else fit$model$constructs[[x_name]]$indicators
       reason <- .unique_item_ineligibility(association, y_name, x_name)
       if (!is.null(reason)) {
-        out[[length(out) + 1L]] <- do.call(rbind, lapply(units, function(u) .unique_unavailable_row(y_name, x_name, u, reason)))
+        out[[length(out) + 1L]] <- .unique_unavailable_row(y_name, x_name, item_units, reason)
         next
       }
       if (is.null(residual_cache[[x_name]])) residual_cache[[x_name]] <- .construct_loo_residuals(fit, x_name)
@@ -289,37 +481,18 @@ unique_effects <- function(association, outcome = NULL, construct = NULL, bootst
       residuals <- residual_cache[[x_name]][rows_in_fit, , drop = FALSE]
       y <- as.numeric(scale(scores[[y_name]]))
       base_terms <- as.matrix(scores[, predictors, drop = FALSE])
-      rows <- lapply(seq_along(units), function(j) {
-        r <- residuals[, j]; keep <- is.finite(r) & is.finite(y) & apply(is.finite(base_terms), 1L, all)
-        base <- cbind(1, base_terms[keep, , drop = FALSE]); augmented <- cbind(base, r[keep])
-        column <- ncol(augmented)
-        if (sum(keep) < ncol(augmented) + 10L)
-          return(.unique_unavailable_row(y_name, x_name, units[[j]], "too few complete rows"))
-        if (bootstrap > 0L) {
-          boot <- .unique_bootstrap(augmented, y[keep], column, bootstrap, seed + j,
-            if (is.null(groups)) NULL else groups[keep], level)
-          est <- stats::lm.fit(augmented, y[keep])$coefficients[[column]]
-          se <- boot$se; ci <- boot$ci; p <- boot$p; inference <- "bootstrap_percentile"
-        } else {
-          hc <- .hc3_coefficient(augmented, y[keep], column)
-          est <- hc[["estimate"]]; se <- hc[["se"]]
-          z <- stats::qnorm((1 + level) / 2)
-          ci <- c(est - z * se, est + z * se); p <- 2 * stats::pnorm(-abs(est / se)); inference <- "hc3"
-        }
-        fold_sets <- .structural_fold_sets(folds[keep], repeats, seed, groups = if (is.null(groups)) NULL else groups[keep])
-        dr2 <- .heldout_delta_r2(base, augmented, y[keep], fold_sets)
+      block <- do.call(rbind, lapply(seq_along(item_units), function(j) {
+        e <- .unique_estimate(y, base_terms, residuals[, j], folds, groups, repeats, bootstrap, seed + j, level)
+        if (is.null(e)) return(.unique_unavailable_row(y_name, x_name, item_units[[j]], "too few complete rows"))
+        row <- .unique_available_row(y_name, x_name, item_units[[j]], "item", e)
         dependence <- suppressWarnings(max(abs(rc[j, ]), na.rm = TRUE))
-        data.frame(outcome = y_name, construct = x_name, unit = units[[j]], level = "item",
-          coefficient = unname(est), se = unname(se), ci_low = ci[[1L]], ci_high = ci[[2L]],
-          p_value = unname(p), p_holm = NA_real_, delta_r2_heldout = dr2[["mean"]], delta_r2_se = dr2[["se"]],
-          residual_dependence_max = if (is.finite(dependence)) dependence else NA_real_,
-          multidimensionality_flag = is.finite(dependence) && dependence >= .unique_multidimensionality_threshold,
-          n_used = sum(keep), inference = inference, status = "available", reason = NA_character_,
-          stringsAsFactors = FALSE)
-      })
-      block <- do.call(rbind, rows)
-      ok <- block$status == "available" & is.finite(block$p_value)
-      block$p_holm[ok] <- stats::p.adjust(block$p_value[ok], "holm")
+        row$residual_dependence_max <- if (is.finite(dependence)) dependence else NA_real_
+        row$multidimensionality_flag <- is.finite(dependence) && dependence >= .unique_multidimensionality_threshold
+        row
+      }))
+      block <- .holm_within(block)
+      omnibus <- .unique_omnibus(y, base_terms, residuals, folds, groups, repeats, seed)
+      if (!is.null(omnibus)) block <- rbind(.unique_omnibus_row(y_name, x_name, "item", omnibus), block)
       out[[length(out) + 1L]] <- block
     }
   }
@@ -331,19 +504,30 @@ unique_effects <- function(association, outcome = NULL, construct = NULL, bootst
 
 #' @export
 print.cssem_unique_effects <- function(x, digits = 3L, ...) {
-  cat("CS-SEM unique effects of items beyond their construct\n")
+  cat("CS-SEM unique effects beyond the construct\n")
   df <- as.data.frame(unclass(x), stringsAsFactors = FALSE)
   if (!nrow(df)) { cat("(no rows)\n"); return(invisible(x)) }
-  shown <- df[, c("outcome", "construct", "unit", "coefficient", "ci_low", "ci_high", "p_holm",
-    "delta_r2_heldout", "multidimensionality_flag", "status")]
-  print(shown, digits = digits, row.names = FALSE)
+  columns <- c("outcome", "construct", "unit", "level", "coefficient", "ci_low", "ci_high", "p_holm", "delta_r2_heldout")
+  if (any(df$level == "component")) columns <- c(columns, "latent_estimate")
+  if (any(df$level == "item")) columns <- c(columns, "multidimensionality_flag")
+  if (!all(c("level", "status") %in% names(df))) {
+    print(df, digits = digits, row.names = FALSE); return(invisible(x))
+  }
+  print(df[, intersect(c(columns, "status"), names(df))], digits = digits, row.names = FALSE)
   if (any(df$status == "unavailable")) {
     reasons <- unique(df[df$status == "unavailable", c("construct", "reason")])
     cat("\nUnavailable:\n"); for (i in seq_len(nrow(reasons))) cat(sprintf("  %s: %s\n", reasons$construct[[i]], reasons$reason[[i]]))
   }
-  cat("\nCoefficients are per SD of the item's leave-one-item-out residual (outcome standardized).",
-    "They mix specific content with random error, so they are lower bounds, not disattenuated effects.",
-    "A flagged item (local-dependence correlation >= .15 with another item) may indicate a second dimension.",
-    "Results are associational.\n", sep = "\n")
+  if (any(df$level == "item"))
+    cat("\nItem coefficients are per SD of the item's leave-one-item-out residual (outcome standardized).",
+      "They mix specific content with random error, so they are lower bounds, not disattenuated effects.",
+      "A flagged item (local-dependence correlation >= .15 with another item) may indicate a second dimension.", sep = "\n")
+  if (any(df$level == "component"))
+    cat("\nComponent latent_estimate is the effect of the component's specific factor (beyond the higher-order",
+      "state) on the latent outcome, both standardized.", sep = "\n")
+  if (any(df$unit == "(omnibus)"))
+    cat("\n(omnibus) rows test whether the block adds anything beyond the construct. Per-unit rows are",
+      "estimated one at a time; when one unit has an effect, siblings show small opposite-signed estimates.", sep = "\n")
+  cat("Results are associational.\n")
   invisible(x)
 }

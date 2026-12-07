@@ -415,8 +415,8 @@ higher_order <- function(..., equal_loadings = FALSE) {
       if (h %in% preds && any(preds %in% comps))
         add("higher_order_overlapping_predictors", outcome, h, sprintf(paste0(
           "'%s' and its own component '%s' cannot both predict '%s': they overlap by construction. ",
-          "Use one of them, or a component-specific (unique-effect) analysis when it is available."),
-          h, preds[preds %in% comps][1L], outcome))
+          "Use one of them, or unique_effects(units = \"component\") for what the component adds beyond '%s'."),
+          h, preds[preds %in% comps][1L], outcome, h))
     }
   }
   # Indirect routes: a directed path between a higher-order state and its own
