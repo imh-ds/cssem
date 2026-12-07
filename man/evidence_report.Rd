@@ -4,7 +4,13 @@
 \alias{evidence_report}
 \title{Assemble the unified CS-SEM evidence report}
 \usage{
-evidence_report(association, fit = NULL, routing = NULL, causal = list())
+evidence_report(
+  association,
+  fit = NULL,
+  routing = NULL,
+  causal = list(),
+  unique = NULL
+)
 }
 \arguments{
 \item{association}{A \code{cssem_association} from \code{\link[=associate]{associate()}}.}
@@ -16,6 +22,10 @@ causal status and contributes its causal edges to the causal-claims section.}
 
 \item{causal}{Optional list of \code{\link[=causal_effect]{causal_effect()}} and/or
 \code{\link[=causal_indirect_effect]{causal_indirect_effect()}} objects to add to the causal-claims section.}
+
+\item{unique}{Optional \code{cssem_unique_effects} object from \code{\link[=unique_effects]{unique_effects()}};
+adds a unique-effects section with each block's omnibus test and the units
+that are Holm-significant at .05.}
 }
 \value{
 An object of class \code{evidence_report}.

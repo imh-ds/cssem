@@ -165,14 +165,18 @@
 #'   causal status and contributes its causal edges to the causal-claims section.
 #' @param causal Optional list of [causal_effect()] and/or
 #'   [causal_indirect_effect()] objects to add to the causal-claims section.
+#' @param unique Optional `cssem_unique_effects` object from [unique_effects()];
+#'   adds a unique-effects section with each block's omnibus test and the units
+#'   that are Holm-significant at .05.
 #' @return An object of class `evidence_report`.
 #' @examples
 #' # evidence_report(association, fit = fit, routing = routing,
 #' #   causal = list(causal_indirect_effect(association, "Trust", "Loyalty", adjust = "Quality")))
 #' @export
-evidence_report <- function(association, fit = NULL, routing = NULL, causal = list()) {
+evidence_report <- function(association, fit = NULL, routing = NULL, causal = list(), unique = NULL) {
   report_call <- match.call()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
+  if (!is.null(unique) && !inherits(unique, "cssem_unique_effects")) stop("unique must be a cssem_unique_effects object.", call. = FALSE)
   if (!is.null(fit) && !inherits(fit, "fit_states")) stop("fit must be a fit_states.", call. = FALSE)
   if (!is.null(routing) && !inherits(routing, "cssem_routing")) stop("routing must be a cssem_routing.", call. = FALSE)
   if (inherits(causal, c("causal_effect", "causal_indirect_effect"))) causal <- list(causal)
@@ -190,6 +194,7 @@ evidence_report <- function(association, fit = NULL, routing = NULL, causal = li
     constructs = if (!is.null(fit)) .evidence_constructs(fit) else NULL,
     effects = .evidence_effects(association, routing),
     causal_claims = .evidence_causal_claims(routing, causal),
+    unique_effects = if (is.null(unique)) NULL else .evidence_unique_effects(unique),
     status = "reported"), class = "evidence_report")
   parents <- list()
   association_provenance <- association$provenance_record
@@ -262,6 +267,41 @@ print.evidence_report <- function(x, ...) {
     }
   }
 
+  if (!is.null(x$unique_effects)) {
+    cat("\nUnique effects beyond the construct\n")
+    cat(sprintf("  %-26s %-10s %-9s %-9s %s\n", "outcome ~ construct", "omnibus p", "dR2 held", "units p<.05", "verdict"))
+    for (i in seq_len(nrow(x$unique_effects))) {
+      row <- x$unique_effects[i, ]
+      cat(sprintf("  %-26s %-10s %-9s %-9s %s\n", paste(row$outcome, "~", row$construct), num(row$omnibus_p, 3),
+        num(row$omnibus_delta_r2, 3), if (nzchar(row$significant_units)) row$significant_units else "-", row$verdict))
+    }
+    cat("  (per-unit results are estimated one at a time; see unique_effects() for details)\n")
+  }
+
   cat("\nVerdicts summarize the raw signals; they are an evidentiary profile, not a significance test.\n")
   invisible(x)
+}
+
+# One row per (outcome, construct) block of a unique_effects() result: the
+# omnibus test, the Holm-significant units, and a verdict.
+.evidence_unique_effects <- function(unique) {
+  df <- as.data.frame(unclass(unique), stringsAsFactors = FALSE)
+  if (!nrow(df)) return(NULL)
+  blocks <- split(df, list(df$outcome, df$construct), drop = TRUE)
+  rows <- lapply(blocks, function(d) {
+    omnibus <- d[d$unit == "(omnibus)", , drop = FALSE]
+    units <- d[d$unit != "(omnibus)" & d$status == "available", , drop = FALSE]
+    significant <- units$unit[is.finite(units$p_holm) & units$p_holm < .05]
+    omnibus_p <- if (nrow(omnibus)) omnibus$p_value[[1L]] else NA_real_
+    verdict <- if (!nrow(units)) paste0("unavailable: ", d$reason[d$status == "unavailable"][1L]) else
+      if (is.finite(omnibus_p) && omnibus_p < .05) "block adds beyond the construct" else
+      if (is.finite(omnibus_p)) "no evidence beyond the construct" else "omnibus unavailable"
+    data.frame(outcome = d$outcome[[1L]], construct = d$construct[[1L]], level = d$level[[1L]],
+      omnibus_p = omnibus_p, omnibus_delta_r2 = if (nrow(omnibus)) omnibus$delta_r2_heldout[[1L]] else NA_real_,
+      significant_units = paste(significant, collapse = ", "),
+      flagged_units = paste(units$unit[units$multidimensionality_flag %in% TRUE], collapse = ", "),
+      verdict = verdict, stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows); rownames(out) <- NULL
+  out
 }

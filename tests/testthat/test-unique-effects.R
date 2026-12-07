@@ -152,3 +152,45 @@ test_that("item-level requests for a higher-order construct are refused with a p
   expect_error(associate(fit, specify_structure(Y ~ H + A), structural_repeats = 1L),
     'unique_effects(units = "component")', fixed = TRUE)
 })
+
+# Phase 3: reporting.
+
+test_that("parameter_table() reports unique effects with stable ids and bases", {
+  table <- parameter_table(unique_effects(ue_association, construct = "X"))
+  expect_true(all(c("unique_omnibus", "unique_item") %in% table$component))
+  expect_false(anyDuplicated(table$parameter_id) > 0L)
+  omnibus <- table[table$component == "unique_omnibus", , drop = FALSE]
+  expect_true(is.na(omnibus$estimate) && is.finite(omnibus$p_value))
+  items <- table[table$component == "unique_item", , drop = FALSE]
+  expect_true(all(items$basis == "observed_residual"))
+  expect_true(all(is.finite(items$se)))
+  expect_match(items$availability_reason[[1L]], "lower bound")
+  components <- parameter_table(unique_effects(ue_ho_association))
+  rows <- components[components$component == "unique_component", , drop = FALSE]
+  expect_true(all(rows$basis == "latent_berkson"))
+  expect_equal(rows$estimate, unique_effects(ue_ho_association)$latent_estimate[-1L])
+})
+
+test_that("plot data and plot cover unit rows only", {
+  out <- unique_effects(ue_association, construct = "X")
+  data <- plot_data(out)
+  expect_identical(data$unit, paste0("x", 1:4))
+  expect_true(data$significant[[1L]])
+  expect_true(all(c("label", "estimate", "ci_low", "ci_high", "flagged", "available") %in% names(data)))
+  path <- tempfile(fileext = ".pdf"); grDevices::pdf(path)
+  on.exit({ grDevices::dev.off(); unlink(path) }, add = TRUE)
+  expect_invisible(plot(out))
+})
+
+test_that("evidence_report() adds a unique-effects section", {
+  report <- evidence_report(ue_association, unique = unique_effects(ue_association, construct = "X"))
+  section <- report$unique_effects
+  expect_equal(nrow(section), 1L)
+  expect_identical(section$construct, "X")
+  expect_lt(section$omnibus_p, .01)
+  expect_match(section$significant_units, "x1")
+  expect_identical(section$verdict, "block adds beyond the construct")
+  expect_output(print(report), "Unique effects beyond the construct")
+  expect_null(evidence_report(ue_association)$unique_effects)
+  expect_error(evidence_report(ue_association, unique = data.frame()), "cssem_unique_effects")
+})

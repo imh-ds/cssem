@@ -531,3 +531,85 @@ print.cssem_unique_effects <- function(x, digits = 3L, ...) {
   cat("Results are associational.\n")
   invisible(x)
 }
+
+# ---------------------------------------------------------------------------
+# Phase 3: reporting.
+
+.unique_units_label <- function(level) ifelse(level == "component",
+  "latent standardized outcome per SD of the latent specific factor",
+  "standardized outcome per SD of the item's leave-one-item-out residual")
+
+#' @export
+parameter_table.cssem_unique_effects <- function(x, ...) {
+  df <- as.data.frame(unclass(x), stringsAsFactors = FALSE)
+  if (!nrow(df)) return(data.frame())
+  rows <- lapply(seq_len(nrow(df)), function(i) {
+    row <- df[i, , drop = FALSE]
+    omnibus <- identical(row$unit[[1L]], "(omnibus)")
+    component <- if (omnibus) "unique_omnibus" else paste0("unique_", row$level[[1L]])
+    path <- paste(row$outcome[[1L]], row$construct[[1L]], row$unit[[1L]], sep = ":")
+    available <- identical(row$status[[1L]], "available")
+    component_level <- identical(row$level[[1L]], "component")
+    estimate <- if (omnibus) NA_real_ else if (component_level) row$latent_estimate[[1L]] else row$coefficient[[1L]]
+    basis <- if (omnibus) "omnibus_wald" else if (component_level) "latent_berkson" else "observed_residual"
+    ci <- if (component_level) c(row$latent_ci_low[[1L]], row$latent_ci_high[[1L]]) else c(row$ci_low[[1L]], row$ci_high[[1L]])
+    reason <- if (!available) row$reason[[1L]] else if (omnibus)
+      "The omnibus test has a p-value and held-out increment, not a scalar estimate." else if (!component_level)
+      "Observed-residual coefficient: a lower bound, not a disattenuated specific-content effect." else ""
+    .cssem_effect_row(component, estimate, basis, row$n_used[[1L]], ci_low = if (omnibus) NA_real_ else ci[[1L]],
+      ci_high = if (omnibus) NA_real_ else ci[[2L]], path = path, outcome = row$outcome[[1L]],
+      predictor = row$construct[[1L]], naive_estimate = if (omnibus) NA_real_ else row$coefficient[[1L]],
+      reason = reason, units = if (omnibus) "chi-square test" else .unique_units_label(row$level[[1L]]),
+      se = if (component_level || omnibus) NA_real_ else row$se[[1L]],
+      uncertainty_method = if (is.na(row$inference[[1L]])) "unavailable" else row$inference[[1L]],
+      p_value = row$p_value[[1L]])
+  })
+  .cssem_finalize_parameter_table(do.call(rbind, rows))
+}
+
+#' @export
+plot_data.cssem_unique_effects <- function(x, ...) {
+  df <- as.data.frame(unclass(x), stringsAsFactors = FALSE)
+  df <- df[df$unit != "(omnibus)", , drop = FALSE]
+  df$estimate <- df$coefficient
+  df$label <- paste0(df$outcome, " ~ ", df$construct, ": ", df$unit)
+  df$available <- df$status == "available" & is.finite(df$estimate)
+  df$significant <- df$available & is.finite(df$p_holm) & df$p_holm < .05
+  df$flagged <- df$multidimensionality_flag %in% TRUE
+  df$units <- .unique_units_label("item")
+  df$units[df$level == "component"] <- "standardized outcome per SD of the specific-factor score"
+  df[, c("outcome", "construct", "unit", "level", "label", "estimate", "ci_low", "ci_high", "p_holm",
+    "significant", "flagged", "units", "status", "available")]
+}
+
+#' Plot unique effects of items and components
+#'
+#' Dot-and-interval plot of the observed-scale coefficients from
+#' [unique_effects()], one row per item or component. Filled points are
+#' Holm-significant at .05 within their block; triangles mark items flagged for
+#' local dependence (a possible second dimension); crosses mark unavailable
+#' rows. Omnibus rows are not plotted: see the printed table.
+#'
+#' @param x A `cssem_unique_effects` object.
+#' @param ... Additional arguments passed to base graphics.
+#' @return x, invisibly. Use plot_data() to customize the plotted values.
+#' @export
+plot.cssem_unique_effects <- function(x, ...) {
+  data <- plot_data(x)
+  if (!nrow(data)) stop("There are no unit rows to plot.", call. = FALSE)
+  y <- rev(seq_len(nrow(data)))
+  finite <- c(data$estimate[data$available], data$ci_low[is.finite(data$ci_low)], data$ci_high[is.finite(data$ci_high)], 0)
+  x_range <- range(finite, finite = TRUE)
+  if (diff(x_range) == 0) x_range <- x_range + c(-.5, .5)
+  pch <- ifelse(!data$available, 4, ifelse(data$flagged, ifelse(data$significant, 17, 2), ifelse(data$significant, 19, 1)))
+  graphics::plot(ifelse(data$available, data$estimate, 0), y, xlim = x_range, ylim = c(.5, nrow(data) + .5),
+    yaxt = "n", ylab = "", xlab = "Unique coefficient (standardized outcome per SD of the unit score)",
+    main = "Unique effects beyond the construct (associational)", pch = pch, ...)
+  graphics::axis(2, at = y, labels = data$label, las = 1, cex.axis = .75)
+  graphics::abline(v = 0, col = "#666666", lty = "dashed")
+  interval <- data$available & is.finite(data$ci_low) & is.finite(data$ci_high)
+  if (any(interval)) graphics::segments(data$ci_low[interval], y[interval], data$ci_high[interval], y[interval], lwd = 1.5)
+  graphics::mtext("Filled: Holm p < .05; triangle: local-dependence flag; per-unit rows are estimated one at a time.",
+    side = 3, line = .25, cex = .7)
+  invisible(x)
+}
