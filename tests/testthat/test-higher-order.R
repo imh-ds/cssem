@@ -112,3 +112,163 @@ test_that("invalid declarations fail early", {
   expect_error(cssem:::.fit_hierarchical_mml(d$Ys, .ho_scales(3L), .ho_k(3L), gamma_fixed = c(.99, 0, 0)),
     "gamma_fixed")
 })
+
+# ---------------------------------------------------------------------------
+# Phase 2: declaration, preflight, and fit_states() integration.
+
+.ho_frame <- function(n = 300L, gamma = c(.8, .6, .7), seed = 21L) {
+  set.seed(seed); eta <- stats::rnorm(n); tau <- c(-1.5, -.5, .5, 1.5)
+  items <- function(theta, prefix) {
+    out <- sapply(1:3, function(j) {
+      p <- stats::plogis(outer(1.7 * theta, tau, "-"))
+      1L + rowSums(matrix(stats::runif(n * 4L), n, 4L) < p)
+    })
+    colnames(out) <- paste0(prefix, 1:3); out
+  }
+  theta <- lapply(gamma, function(g) g * eta + sqrt(1 - g^2) * stats::rnorm(n))
+  x <- stats::rnorm(n)
+  y <- .5 * eta + .3 * x + stats::rnorm(n, 0, .8)
+  data <- data.frame(items(x, "x"), items(theta[[1L]], "a"), items(theta[[2L]], "b"),
+    items(theta[[3L]], "c"), items(y, "y"))
+  list(data = data, eta = eta)
+}
+.ho_model <- function(...) specify_measurement(
+  X = ordinal("x1", "x2", "x3"), A = ordinal("a1", "a2", "a3"), B = ordinal("b1", "b2", "b3"),
+  C = ordinal("c1", "c2", "c3"), Y = ordinal("y1", "y2", "y3"),
+  H = higher_order("A", "B", "C"), folds = 2L, ...)
+
+ho_fixture <- local({
+  sim <- .ho_frame()
+  sim$data$a1[1:10] <- NA
+  sim$data[11:15, c("b1", "b2", "b3")] <- NA
+  sim$data[16:18, c(paste0("a", 1:3), paste0("b", 1:3), paste0("c", 1:3))] <- NA
+  fit <- suppressWarnings(fit_states(.ho_model(), sim$data, iterations = 4L, diagnostics = TRUE))
+  list(sim = sim, fit = fit)
+})
+
+test_that("higher_order() validates its arguments", {
+  expect_s3_class(higher_order("A", "B", "C"), "cssem_higher_order")
+  expect_error(higher_order("A"), "two or more")
+  expect_error(higher_order("A", "A"), "two or more")
+  expect_error(higher_order("A", "B", equal_loadings = NA), "TRUE or FALSE")
+})
+
+test_that("specify_measurement() attaches higher-order blocks and rejects invalid ones", {
+  m <- .ho_model()
+  expect_identical(m$higher_order$H$components, c("A", "B", "C"))
+  expect_identical(names(m$constructs), c("X", "A", "B", "C", "Y"))
+  expect_output(print(m), "Higher-order H <- A, B, C")
+  expect_identical(cssem:::.all_construct_names(m), c("X", "A", "B", "C", "Y", "H"))
+  expect_identical(cssem:::.construct_indicators(m, "H"), c(paste0("a", 1:3), paste0("b", 1:3), paste0("c", 1:3)))
+  expect_identical(cssem:::.higher_order_block(m, "B"), "H")
+  expect_null(cssem:::.higher_order_block(m, "X"))
+  A <- ordinal("a1", "a2"); B <- ordinal("b1", "b2"); C <- ordinal("c1", "c2")
+  expect_error(specify_measurement(A = A, B = B, H = higher_order("A", "B")), "equal_loadings = TRUE")
+  expect_error(specify_measurement(A = A, B = B, H = higher_order("A", "Z", "B")), "undeclared")
+  expect_error(specify_measurement(A = A, B = B, C = C, H = higher_order("A", "B"),
+    G = higher_order("B", "C", equal_loadings = TRUE)), "equal_loadings|more than one")
+  expect_error(specify_measurement(A = A, B = B, C = C, H = higher_order("A", "B", equal_loadings = TRUE),
+    G = higher_order("H", "C", equal_loadings = TRUE)), "two levels")
+  expect_error(specify_measurement(A = A, B = B, M = manifest("m"), H = higher_order("A", "B", "M")), "manifest")
+  expect_error(specify_measurement(H = higher_order("A", "B", "C")), "first-order components")
+  expect_s3_class(specify_measurement(A = A, B = B, H = higher_order("A", "B", equal_loadings = TRUE)), "cssem_model")
+})
+
+test_that("check_model() reports invalid hand-built higher-order declarations", {
+  m <- .ho_model()
+  m$higher_order$G <- list(components = c("B", "X"), equal_loadings = FALSE)
+  m$higher_order$A <- list(components = c("Z", "H", "Y"), equal_loadings = FALSE)
+  codes <- check_model(m)$code
+  expect_true(all(c("higher_order_two_components", "higher_order_shared_component", "higher_order_name_clash",
+    "higher_order_nested", "higher_order_unknown_component") %in% codes))
+  expect_equal(nrow(check_model(.ho_model())), 0L)
+})
+
+test_that("fit_states() fits a higher-order block jointly and locks every state", {
+  fit <- ho_fixture$fit
+  expect_identical(names(fit$locked_scores), c("X", "A", "B", "C", "Y", "H"))
+  for (field in c("reliability", "stability")) expect_true(all(is.finite(fit[[field]][c("A", "B", "C", "H")])))
+  expect_true(all(is.finite(fit$score_posterior_sd$H)))
+  expect_gt(stats::cor(fit$locked_scores$H, ho_fixture$sim$eta), .6)
+  diag <- fit$higher_order_diagnostics
+  expect_identical(diag$component, c("A", "B", "C"))
+  expect_true(all(abs(diag$loading) > .3 & abs(diag$loading) <= cssem:::.higher_order_gamma_bound))
+  expect_true(all(diag$items_only_correlation > .8))
+  expect_identical(fit$full_encoders$B$higher_order, "H")
+  expect_identical(names(fit$full_encoders), c("X", "A", "B", "C", "Y"))
+  expect_identical(fit$measurement_engine$H$estimator, "hierarchical_marginal")
+  # Own-block correlations are loadings, not redundancy warnings.
+  expect_false(any(grepl("(^H / )|( / H$)", fit$warnings$target[fit$warnings$type == "redundancy"])))
+  expect_true(all(c("A", "B", "C") %in% unique(fit$item_metrics$construct)))
+})
+
+test_that("sample accounting treats components by their own items and H by its block", {
+  rows <- sample_accounting(ho_fixture$fit)$rows
+  status <- function(target, ids) rows$status[rows$target == target][ids]
+  expect_true(all(status("A", 1:10) == "partial"))
+  expect_true(all(status("B", 11:15) == "prior_only"))
+  expect_true(all(status("H", 11:15) == "partial"))
+  expect_true(all(status("H", 16:18) == "prior_only"))
+  expect_true(all(status("A", 16:18) == "prior_only"))
+})
+
+test_that("score_states() scores a higher-order block through its joint encoder", {
+  fit <- ho_fixture$fit
+  indicators <- unlist(lapply(fit$model$constructs, `[[`, "indicators"), use.names = FALSE)
+  scored <- score_states(fit, ho_fixture$sim$data[, indicators])
+  expect_identical(names(scored), names(fit$locked_scores))
+  for (nm in c("A", "H")) expect_gt(stats::cor(scored[[nm]], fit$locked_scores[[nm]]), .95)
+  raw <- cssem:::.raw_construct_scores(fit, ho_fixture$sim$data[1:5, indicators[1:6]], "A")
+  expect_true(all(is.finite(raw$A)))
+})
+
+test_that("measurement_parameters() and construct_card() report the block", {
+  fit <- ho_fixture$fit
+  loadings <- measurement_parameters(fit, "H")
+  expect_identical(loadings$item, c("A", "B", "C"))
+  expect_true(all(loadings$parameter == "higher_order_loading"))
+  expect_equal(loadings$estimate, fit$higher_order_diagnostics$loading)
+  all_rows <- measurement_parameters(fit)
+  expect_true(all(c("discrimination", "higher_order_loading") %in% all_rows$parameter))
+  card <- construct_card(fit, "H")
+  expect_identical(card$higher_order$role, "higher_order")
+  expect_equal(nrow(card$higher_order$loadings), 3L)
+  expect_identical(construct_card(fit, "B")$higher_order$role, "component")
+  expect_null(construct_card(fit, "X")$higher_order)
+})
+
+test_that("a higher-order construct works as a structural predictor and in prediction", {
+  fit <- ho_fixture$fit
+  st <- specify_structure(Y ~ H + X, order = c("X", "A", "B", "C", "H", "Y"))
+  assoc <- suppressWarnings(associate(fit, st, structural_repeats = 1L))
+  expect_true(all(is.finite(coef(assoc))))
+  expect_gt(coef(assoc)[["Y~H"]], 0)
+  pred <- predict(assoc, ho_fixture$sim$data[c(1:20, 101:140), ], missing_policy = "na")$predictions
+  # Rows 16-18 have no item of the H block, so H is prior-only there.
+  expect_identical(pred$status[16:18], rep("prior_only", 3L))
+  expect_true(all(is.na(pred$prediction[16:18])))
+  ok <- 21:60
+  expect_true(all(is.finite(pred$prediction[ok])))
+  # Full-data block scoring and the cross-fitted locked scores give closely
+  # agreeing predictions for complete rows.
+  locked <- fit$locked_scores[101:140, ]
+  b <- coef(assoc)
+  expect_gt(stats::cor(pred$prediction[ok], b[["Y~H"]] * locked$H + b[["Y~X"]] * locked$X), .95)
+})
+
+test_that("lavaan comparator syntax declares second-order factors", {
+  m <- .ho_model()
+  expect_match(cssem:::.lavaan_measurement_syntax(m), "H =~ A \\+ B \\+ C")
+  two <- specify_measurement(A = ordinal("a1", "a2"), B = ordinal("b1", "b2"),
+    H = higher_order("A", "B", equal_loadings = TRUE))
+  expect_match(cssem:::.lavaan_measurement_syntax(two), "H =~ g_H\\*A \\+ g_H\\*B")
+  plain <- specify_measurement(A = ordinal("a1", "a2"))
+  expect_false(grepl("=~.*=~", cssem:::.lavaan_measurement_syntax(plain)))
+})
+
+test_that("provenance records higher-order declarations only when present", {
+  expect_identical(cssem:::.cssem_provenance_model_specification(.ho_model())$higher_order$H$components,
+    c("A", "B", "C"))
+  expect_null(cssem:::.cssem_provenance_model_specification(
+    specify_measurement(A = ordinal("a1", "a2")))$higher_order)
+})

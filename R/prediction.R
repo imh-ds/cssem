@@ -18,7 +18,7 @@
 }
 
 .prediction_indicator_columns <- function(fit, constructs) {
-  unique(unlist(lapply(constructs, function(construct) fit$model$constructs[[construct]]$indicators),
+  unique(unlist(lapply(constructs, function(construct) .construct_indicators(fit$model, construct)),
     use.names = FALSE))
 }
 
@@ -56,7 +56,7 @@
   source <- vector("list", length(constructs)); names(source) <- constructs
   missing_columns <- vector("list", length(constructs)); names(missing_columns) <- constructs
   for (construct in constructs) {
-    indicators <- fit$model$constructs[[construct]]$indicators
+    indicators <- .construct_indicators(fit$model, construct)
     missing <- setdiff(indicators, names(newdata))
     missing_columns[[construct]] <- missing
     if (length(missing)) {
@@ -66,7 +66,7 @@
       next
     }
     block <- newdata[, indicators, drop = FALSE]
-    values <- .predict_encoder(fit$full_encoders[[construct]], block)
+    values <- .raw_construct_scores(fit, newdata, construct)[[construct]]
     values <- .prediction_standardize(fit, construct, values)
     observed <- rowSums(!is.na(block))
     one_status <- ifelse(observed == 0L, "prior_only",
@@ -165,7 +165,7 @@
     needed <- as.logical(needed)
     cached <- direct_cache[[construct]]
     if (is.null(cached)) {
-      indicators <- fit$model$constructs[[construct]]$indicators
+      indicators <- .construct_indicators(fit$model, construct)
       cached <- list(state = rep(NA_real_, n), status = rep("unavailable", n),
         missing_columns = setdiff(indicators, names(newdata)), scored_rows = integer())
     }
@@ -241,7 +241,7 @@
   missing_columns <- stats::setNames(lapply(constructs, function(construct) {
     cached <- direct_cache[[construct]]
     if (!is.null(cached)) cached$missing_columns else
-      setdiff(fit$model$constructs[[construct]]$indicators, names(newdata))
+      setdiff(.construct_indicators(fit$model, construct), names(newdata))
   }), constructs)
   resolved <- lapply(constructs, function(construct) {
     result <- memo[[paste0("resolved::", construct)]]
@@ -464,7 +464,7 @@ prediction_assessment <- function(association, newdata, outcomes = NULL,
   fit <- association$fit
   metric_rows <- list(); prediction_rows <- list()
   for (outcome in outcomes) {
-    target_indicators <- fit$model$constructs[[outcome]]$indicators
+    target_indicators <- .construct_indicators(fit$model, outcome)
     target_available <- all(target_indicators %in% names(newdata))
     target <- if (target_available) .prediction_score_constructs(fit, newdata, outcome) else NULL
     target_values <- if (target_available) target$states[[outcome]] else rep(NA_real_, nrow(newdata))

@@ -11,6 +11,7 @@
 .lavaan_mediation_syntax <- function(model, structure, x, y) {
   measurement <- vapply(names(model$constructs), function(construct)
     paste(construct, "=~", paste(model$constructs[[construct]]$indicators, collapse = " + ")), character(1))
+  measurement <- c(measurement, .lavaan_higher_order_syntax(model))
   label <- function(predictor, outcome) paste0("b_", predictor, "_", outcome)
   structural <- vapply(names(structure$effects), function(outcome) {
     predictors <- names(structure$effects[[outcome]])

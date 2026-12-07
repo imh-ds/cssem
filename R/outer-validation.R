@@ -42,6 +42,16 @@
 .outer_target_map <- function(model, structure) {
   outcomes <- sort(names(structure$effects))
   stats::setNames(lapply(outcomes, function(outcome) {
+    h <- model$higher_order[[outcome]]
+    if (!is.null(h)) {
+      # A higher-order outcome is identified by its whole block of items and
+      # its declared components.
+      specs <- model$constructs[h$components]
+      return(list(indicators = .construct_indicators(model, outcome),
+        scales = unlist(lapply(specs, function(s) rep(as.character(s$scales), length.out = length(s$indicators))),
+          use.names = FALSE),
+        components = as.character(h$components), equal_loadings = isTRUE(h$equal_loadings)))
+    }
     spec <- model$constructs[[outcome]]
     list(indicators = as.character(spec$indicators),
       scales = rep(as.character(spec$scales), length.out = length(spec$indicators)))
@@ -247,11 +257,11 @@ validate_outer <- function(model, structure, data, splits, seed = 1L,
   indicator_order <- unlist(lapply(model$constructs, `[[`, "indicators"), use.names = FALSE)
   structure_nodes <- unique(c(names(structure$effects), unlist(lapply(structure$effects,
     function(edges) unlist(lapply(names(edges), .predictor_constructs), use.names = FALSE)), use.names = FALSE)))
-  missing_nodes <- setdiff(structure_nodes, names(model$constructs))
+  missing_nodes <- setdiff(structure_nodes, .all_construct_names(model))
   if (length(missing_nodes))
     stop(sprintf("Structural declarations use undeclared model construct(s): %s.", paste(missing_nodes, collapse = ", ")), call. = FALSE)
   outcome_indicators <- unique(unlist(lapply(names(structure$effects), function(outcome)
-    model$constructs[[outcome]]$indicators), use.names = FALSE))
+    .construct_indicators(model, outcome)), use.names = FALSE))
   missing_outcome_columns <- setdiff(outcome_indicators, names(data))
   if (length(missing_outcome_columns))
     stop(paste0("G7 limitation: predictor-only prospective scoring is unsupported; held-out data are missing declared outcome indicator column(s): ",
@@ -312,7 +322,7 @@ validate_outer <- function(model, structure, data, splits, seed = 1L,
         observed <- test_scores[[outcome]]
         required_constructs <- unique(c(outcome, unlist(lapply(names(shape_model$shapes), .predictor_constructs), use.names = FALSE)))
         observed_construct <- vapply(required_constructs, function(construct) {
-          indicators <- association$fit$model$constructs[[construct]]$indicators
+          indicators <- .construct_indicators(association$fit$model, construct)
           rowSums(!is.na(held_out$data[, indicators, drop = FALSE])) > 0
         }, logical(nrow(held_out$data)))
         valid_rows <- if (is.matrix(observed_construct)) apply(observed_construct, 1L, all) else observed_construct

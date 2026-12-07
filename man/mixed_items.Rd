@@ -24,6 +24,7 @@ This helper does not infer scales or accept \code{\link[=manifest]{manifest()}} 
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},
 \code{\link[=cssem_model]{cssem_model()}},
+\code{\link[=higher_order]{higher_order()}},
 \code{\link[=manifest]{manifest()}},
 \code{\link[=ordinal]{ordinal()}},
 \code{\link[=specify_measurement]{specify_measurement()}},

@@ -324,9 +324,18 @@ validate_structure_comparator <- function(manifest, reps = 3L,
 }
 
 .lavaan_measurement_syntax <- function(model) {
-  paste(vapply(names(model$constructs), function(name) {
+  paste(c(vapply(names(model$constructs), function(name) {
     paste(name, "=~", paste(model$constructs[[name]]$indicators, collapse = " + "))
-  }, character(1)), collapse = "\n")
+  }, character(1)), .lavaan_higher_order_syntax(model)), collapse = "\n")
+}
+
+# Second-order lavaan lines for higher_order() blocks; equal loadings share a label.
+.lavaan_higher_order_syntax <- function(model) {
+  vapply(names(model$higher_order), function(h) {
+    b <- model$higher_order[[h]]
+    terms <- if (isTRUE(b$equal_loadings)) paste0("g_", h, "*", b$components) else b$components
+    paste(h, "=~", paste(terms, collapse = " + "))
+  }, character(1))
 }
 
 .seminr_measurement_model <- function(model) {

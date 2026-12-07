@@ -163,3 +163,186 @@
   estep <- .higher_order_estep(log_lik, fitted$gamma, fitted$nodes, fitted$prior_weights)
   list(eta = estep$eta, components = estep$components, loglik = estep$loglik)
 }
+
+# ---------------------------------------------------------------------------
+# Phase 2: declaration and model helpers.
+
+#' Declare a higher-order construct
+#'
+#' Declares a reflective second-order construct measured by first-order
+#' constructs that are themselves declared with [ordinal()], [continuous()], or
+#' [mixed_items()] in the same [specify_measurement()] call. The block is
+#' estimated jointly: the higher-order state and its components share one
+#' marginal-likelihood measurement model, and their locked scores come from that
+#' joint model.
+#'
+#' Version 1 supports two levels only: a component cannot itself be
+#' higher-order, belong to two higher-order constructs, or be a [manifest()]
+#' covariate. Formative or composite higher-order constructs are not supported.
+#'
+#' @param ... Names of two or more first-order constructs (character strings).
+#' @param equal_loadings Constrain every component's second-order loading to be
+#'   equal. Required for a two-component construct, whose loadings are otherwise
+#'   identified only as a product.
+#' @return A higher-order declaration consumed by [specify_measurement()].
+#' @examples
+#' model <- specify_measurement(
+#'   Emotional = ordinal("e1", "e2", "e3"),
+#'   Social = ordinal("s1", "s2", "s3"),
+#'   Psychological = ordinal("p1", "p2", "p3"),
+#'   Wellbeing = higher_order("Emotional", "Social", "Psychological")
+#' )
+#' @family model specification functions
+#' @export
+higher_order <- function(..., equal_loadings = FALSE) {
+  components <- c(...)
+  if (!is.character(components) || length(components) < 2L || anyDuplicated(components) ||
+      any(is.na(components) | !nzchar(components)))
+    stop("higher_order() takes two or more unique first-order construct names.", call. = FALSE)
+  if (!is.logical(equal_loadings) || length(equal_loadings) != 1L || is.na(equal_loadings))
+    stop("equal_loadings must be TRUE or FALSE.", call. = FALSE)
+  structure(list(components = unname(components), equal_loadings = equal_loadings),
+    class = "cssem_higher_order")
+}
+
+# Validate higher-order declarations against the first-order model and attach
+# them as model$higher_order (kept apart from model$constructs, whose entries
+# all measure data columns).
+.attach_higher_order <- function(model, blocks) {
+  if (!length(blocks)) return(model)
+  first <- names(model$constructs); used <- character()
+  for (h in names(blocks)) {
+    b <- blocks[[h]]
+    if (h %in% first) stop(sprintf("Higher-order construct '%s' reuses a first-order construct name.", h), call. = FALSE)
+    nested <- intersect(b$components, names(blocks))
+    if (length(nested)) stop(sprintf("'%s' uses higher-order construct '%s' as a component; only two levels are supported.",
+      h, nested[1L]), call. = FALSE)
+    unknown <- setdiff(b$components, first)
+    if (length(unknown)) stop(sprintf("'%s' names undeclared component(s): %s.", h, paste(unknown, collapse = ", ")), call. = FALSE)
+    manifest <- b$components[vapply(b$components, function(x) isTRUE(model$constructs[[x]]$manifest), logical(1))]
+    if (length(manifest)) stop(sprintf("'%s' uses manifest() construct '%s' as a component; components need fitted items.",
+      h, manifest[1L]), call. = FALSE)
+    shared <- intersect(b$components, used)
+    if (length(shared)) stop(sprintf("Component '%s' belongs to more than one higher-order construct.", shared[1L]), call. = FALSE)
+    if (length(b$components) == 2L && !isTRUE(b$equal_loadings))
+      stop(sprintf("'%s' has two components; declare higher_order(..., equal_loadings = TRUE).", h), call. = FALSE)
+    used <- c(used, b$components)
+  }
+  model$higher_order <- lapply(blocks, function(b) list(components = b$components, equal_loadings = b$equal_loadings))
+  model
+}
+
+# Every construct with a locked score: first-order constructs, then higher-order ones.
+.all_construct_names <- function(model) c(names(model$constructs), names(model$higher_order))
+
+# Data columns behind a construct; for a higher-order construct, every item of
+# every component.
+.construct_indicators <- function(model, construct) {
+  if (!is.null(model$constructs[[construct]])) return(model$constructs[[construct]]$indicators)
+  block <- model$higher_order[[construct]]
+  if (is.null(block)) return(NULL)
+  unlist(lapply(block$components, function(x) model$constructs[[x]]$indicators), use.names = FALSE)
+}
+
+# The higher-order block a construct belongs to (as itself or as a component), or NULL.
+.higher_order_block <- function(model, construct) {
+  if (!is.null(model$higher_order[[construct]])) return(construct)
+  for (h in names(model$higher_order)) if (construct %in% model$higher_order[[h]]$components) return(h)
+  NULL
+}
+
+# ---------------------------------------------------------------------------
+# Phase 2: block fitting and scoring on data frames.
+
+.block_component_specs <- function(model, h) {
+  comps <- model$higher_order[[h]]$components
+  stats::setNames(lapply(comps, function(x) model$constructs[[x]]), comps)
+}
+
+# Fit a higher-order block on data. category_levels: optional per-component
+# lists of ordinal levels (as fit_states() fixes them on the full sample).
+.fit_block_encoder <- function(data, model, h, iterations = 6L, category_levels = NULL,
+                               tolerance = 1e-3, nodes = seq(-4, 4, length.out = 31L)) {
+  specs <- .block_component_specs(model, h)
+  prepared <- lapply(names(specs), function(cn) {
+    spec <- specs[[cn]]
+    levels <- if (is.null(category_levels)) vector("list", length(spec$indicators)) else category_levels[[cn]]
+    items <- Map(.prepare_item, data[spec$indicators], spec$scales, spec$keys, levels)
+    Y <- do.call(cbind, lapply(items, `[[`, "y")); colnames(Y) <- spec$indicators
+    list(Y = Y, levels = lapply(items, `[[`, "levels"),
+      k = vapply(items, function(x) if (is.null(x$levels)) NA_integer_ else length(x$levels), integer(1)))
+  })
+  names(prepared) <- names(specs)
+  fitted <- .fit_hierarchical_mml(lapply(prepared, `[[`, "Y"), lapply(specs, `[[`, "scales"),
+    lapply(prepared, `[[`, "k"), equal_loadings = isTRUE(model$higher_order[[h]]$equal_loadings),
+    iterations = max(8L, iterations * 2L), nodes = nodes, tolerance = tolerance)
+  meta <- lapply(names(specs), function(cn) list(indicators = specs[[cn]]$indicators,
+    scales = specs[[cn]]$scales, keys = specs[[cn]]$keys, levels = prepared[[cn]]$levels))
+  names(meta) <- names(specs)
+  list(type = "higher_order", name = h, components = names(specs), fitted = fitted, meta = meta,
+    nodes = nodes, prior_weights = fitted$prior_weights, converged = fitted$converged,
+    estimator = "hierarchical_marginal")
+}
+
+# Posteriors under a fitted block for the rows of data. Component columns
+# absent from data are treated as unobserved, so a component can be scored
+# from the rest of its block.
+.block_posterior <- function(block, data) {
+  Ys <- lapply(block$meta, function(m) {
+    n <- nrow(data)
+    Y <- do.call(cbind, lapply(seq_along(m$indicators), function(j) {
+      col <- m$indicators[[j]]
+      if (!col %in% names(data)) return(rep(NA_real_, n))
+      .prepare_for_encoder(data[[col]], m$scales[[j]], m$keys[[j]], m$levels[[j]])
+    }))
+    if (is.null(dim(Y))) Y <- matrix(Y, ncol = length(m$indicators))
+    Y
+  })
+  post <- .hierarchical_posterior(block$fitted, Ys)
+  names(post$components) <- block$components
+  post
+}
+
+# Posterior-mean scores (raw latent scale) for the block's components and the
+# higher-order construct.
+.block_scores <- function(block, data) {
+  post <- .block_posterior(block, data)
+  out <- lapply(post$components, function(p) drop(p %*% block$nodes))
+  out[[block$name]] <- drop(post$eta %*% block$nodes)
+  out
+}
+
+# A single-construct-shaped encoder for one component of a fitted block, so
+# item-level consumers (measurement_parameters(), item metrics, numerical
+# diagnostics, group diagnostics) read the jointly estimated item parameters.
+# Scoring through it (.predict_encoder) gives the items-only posterior under
+# those parameters; locked scores use .block_posterior() instead.
+.block_component_view <- function(block, j) {
+  cn <- block$components[[j]]; m <- block$meta[[cn]]; f <- block$fitted
+  scales <- m$scales
+  estimator <- if (all(scales == "ordinal")) "marginal_graded_response"
+    else if (all(scales == "continuous")) "marginal_linear_factor" else "marginal_mixed"
+  list(encoders = f$encoders[[j]], nodes = f$nodes, prior_weights = f$prior_weights,
+    converged = f$converged, iterations = f$iterations, objective_trace = f$objective_trace,
+    optimizer_status = if (length(f$optimizer_status)) f$optimizer_status[[j]] else list(),
+    optimizer_trace = lapply(f$optimizer_trace, `[[`, j), tolerance = f$tolerance,
+    estimator = estimator, indicators = m$indicators, scales = scales, keys = m$keys,
+    levels = m$levels, higher_order = block$name, higher_order_loading = f$gamma[[j]])
+}
+
+# Raw (unstandardized) posterior-mean scores for the named constructs,
+# routing higher-order blocks through their joint posterior.
+.raw_construct_scores <- function(fit, data, constructs) {
+  out <- list(); block_cache <- list()
+  for (cn in constructs) {
+    h <- .higher_order_block(fit$model, cn)
+    if (is.null(h)) {
+      e <- fit$full_encoders[[cn]]
+      out[[cn]] <- .predict_encoder(e, data[, e$indicators, drop = FALSE])
+    } else {
+      if (is.null(block_cache[[h]])) block_cache[[h]] <- .block_scores(fit$higher_order_encoders[[h]], data)
+      out[[cn]] <- block_cache[[h]][[cn]]
+    }
+  }
+  out
+}

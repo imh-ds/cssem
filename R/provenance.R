@@ -16,7 +16,10 @@
       keys = as.integer(spec$keys), manifest = isTRUE(spec$manifest),
       reliability = spec$reliability, standardize = spec$standardize)
   })
-  list(constructs = constructs, folds = as.integer(model$folds), version = model$version)
+  out <- list(constructs = constructs, folds = as.integer(model$folds), version = model$version)
+  if (length(model$higher_order)) out$higher_order <- lapply(model$higher_order, function(b)
+    list(components = as.character(b$components), equal_loadings = isTRUE(b$equal_loadings)))
+  out
 }
 
 .cssem_provenance_structure_specification <- function(structure) {

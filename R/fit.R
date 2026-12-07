@@ -154,19 +154,31 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     unit_n = .cluster_unit_n(input_cluster_ids),
     unit_summary = .cluster_summary(input_cluster_ids)),
     class = c("cssem_splits", "list"))
-  construct_names <- names(model$constructs)
-  locked <- matrix(NA_real_, n, length(model$constructs), dimnames = list(NULL, construct_names))
+  # Higher-order blocks (G16a) are fitted jointly below; their components are
+  # skipped by the single-construct loop. Locked columns list first-order
+  # constructs, then higher-order constructs.
+  blocks <- if (is.null(model$higher_order)) list() else model$higher_order
+  block_members <- unlist(lapply(blocks, `[[`, "components"), use.names = FALSE)
+  construct_names <- .all_construct_names(model)
+  locked <- matrix(NA_real_, n, length(construct_names), dimnames = list(NULL, construct_names))
   # Raw-scale out-of-fold posterior variance; NA for manifest constructs (no
   # latent grid - reliability is asserted, not estimated, for those).
-  oof_variance <- matrix(NA_real_, n, length(model$constructs), dimnames = list(NULL, construct_names))
-  oof_posterior <- vector("list", length(model$constructs)); names(oof_posterior) <- construct_names
+  oof_variance <- matrix(NA_real_, n, length(construct_names), dimnames = list(NULL, construct_names))
+  oof_posterior <- vector("list", length(construct_names)); names(oof_posterior) <- construct_names
   posterior_nodes <- NULL
-  full <- vector("list", length(model$constructs)); names(full) <- construct_names
-  metric_list <- list(); stability <- numeric(length(full)); names(stability) <- names(full)
+  init_posterior_store <- function(nodes) {
+    if (!is.null(posterior_nodes)) return(invisible())
+    posterior_nodes <<- nodes
+    oof_posterior <<- stats::setNames(lapply(construct_names, function(x) matrix(NA_real_, n, length(nodes))),
+      construct_names)
+  }
+  full <- vector("list", length(model$constructs)); names(full) <- names(model$constructs)
+  metric_list <- list(); stability <- stats::setNames(numeric(length(construct_names)), construct_names)
   # Converged fold encoders per construct; NA for manifest constructs, which fit
   # nothing iteratively.
   fold_converged <- stats::setNames(rep(NA_integer_, length(construct_names)), construct_names)
   for (nm in names(model$constructs)) {
+    if (nm %in% block_members) next
     spec <- model$constructs[[nm]]; fold_scores <- matrix(NA_real_, n, model$folds)
     if (!isTRUE(spec$manifest)) fold_converged[[nm]] <- 0L
     category_levels <- Map(function(x, scale, key) .prepare_item(x, scale, key)$levels,
@@ -177,11 +189,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       if (isTRUE(enc$converged)) fold_converged[[nm]] <- fold_converged[[nm]] + 1L
       posterior <- .encoder_posterior(enc, test)
       if (!is.null(posterior)) {
-        if (is.null(posterior_nodes)) {
-          posterior_nodes <- enc$nodes
-          oof_posterior <- lapply(construct_names, function(x) matrix(NA_real_, n, length(posterior_nodes)))
-          names(oof_posterior) <- construct_names
-        }
+        init_posterior_store(enc$nodes)
         moments <- .posterior_moments(posterior, enc$nodes)
         locked[fold == k, nm] <- moments$mean
         oof_variance[fold == k, nm] <- moments$variance
@@ -198,6 +206,59 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     full_score <- .predict_encoder(full[[nm]], data[, spec$indicators, drop = FALSE])
     stability[nm] <- abs(stats::cor(locked[, nm], full_score, use = "complete.obs"))
   }
+  # Higher-order blocks: one joint encoder per training fold scores the held-out
+  # fold for every component and the higher-order state (spec D2: component
+  # locked scores come from the joint model).
+  block_encoders <- list(); block_diagnostics <- list()
+  for (h in names(blocks)) {
+    comps <- blocks[[h]]$components
+    levels_h <- stats::setNames(lapply(comps, function(cn) {
+      spec <- model$constructs[[cn]]
+      Map(function(x, scale, key) .prepare_item(x, scale, key)$levels, data[spec$indicators], spec$scales, spec$keys)
+    }), comps)
+    fold_converged[c(comps, h)] <- 0L
+    items_only <- matrix(NA_real_, n, length(comps), dimnames = list(NULL, comps))
+    for (k in seq_len(model$folds)) {
+      train <- data[fold != k, , drop = FALSE]; test <- data[fold == k, , drop = FALSE]
+      enc <- .fit_block_encoder(train, model, h, iterations, levels_h, tolerance, quadrature)
+      if (isTRUE(enc$converged)) fold_converged[c(comps, h)] <- fold_converged[c(comps, h)] + 1L
+      post <- .block_posterior(enc, test)
+      init_posterior_store(enc$nodes)
+      for (j in seq_along(comps)) {
+        cn <- comps[[j]]; moments <- .posterior_moments(post$components[[cn]], enc$nodes)
+        locked[fold == k, cn] <- moments$mean
+        oof_variance[fold == k, cn] <- moments$variance
+        oof_posterior[[cn]][fold == k, ] <- post$components[[cn]]
+        view <- .block_component_view(enc, j)
+        items_only[fold == k, cn] <- .predict_encoder(view, test[, view$indicators, drop = FALSE])
+        im <- .item_metrics(view, test)
+        if (nrow(im)) metric_list[[paste(cn, k)]] <- cbind(construct = cn, fold = k, im)
+      }
+      moments <- .posterior_moments(post$eta, enc$nodes)
+      locked[fold == k, h] <- moments$mean
+      oof_variance[fold == k, h] <- moments$variance
+      oof_posterior[[h]][fold == k, ] <- post$eta
+    }
+    full_block <- .fit_block_encoder(data, model, h, iterations, tolerance = tolerance, nodes = quadrature)
+    block_encoders[[h]] <- full_block
+    full_scores <- .block_scores(full_block, data)
+    for (j in seq_along(comps)) full[[comps[[j]]]] <- .block_component_view(full_block, j)
+    for (cn in c(comps, h)) stability[cn] <- abs(stats::cor(locked[, cn], full_scores[[cn]], use = "complete.obs"))
+    gamma <- full_block$fitted$gamma
+    block_diagnostics[[h]] <- data.frame(higher_order = h, component = comps, loading = gamma,
+      equal_loadings = isTRUE(blocks[[h]]$equal_loadings),
+      boundary_loading = full_block$fitted$boundary_loading,
+      # Spec D2 stability check: how far borrowing strength through the
+      # higher-order state moves each component away from its items-only score.
+      items_only_correlation = vapply(comps, function(cn)
+        stats::cor(locked[, cn], items_only[, cn], use = "complete.obs"), numeric(1)),
+      converged = isTRUE(full_block$converged), row.names = NULL, stringsAsFactors = FALSE)
+    if (any(full_block$fitted$boundary_loading))
+      warning(sprintf(paste0("Higher-order construct '%s': loading for %s reached the %.2f bound; ",
+        "the component is indistinguishable from the higher-order state at this quadrature resolution."),
+        h, paste(comps[full_block$fitted$boundary_loading], collapse = ", "), .higher_order_gamma_bound), call. = FALSE)
+  }
+  higher_order_diagnostics <- if (length(block_diagnostics)) do.call(rbind, unname(block_diagnostics)) else NULL
   # Reaching the EM cap is otherwise visible only in fit$measurement_engine, so
   # say so. The classed condition lets simulation harnesses, which record
   # convergence themselves, muffle it.
@@ -281,6 +342,10 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     reliability = reliability, score_posterior_sd = as.data.frame(score_posterior_sd),
     warnings = warnings, residual_dependence = residual_dependence,
     uncertainty_draws = bags, seed = seed,
+    # Joint encoders and loading diagnostics for higher_order() blocks (NULL
+    # when the model declares none).
+    higher_order_encoders = if (length(block_encoders)) block_encoders else NULL,
+    higher_order_diagnostics = higher_order_diagnostics,
     # The standardization applied to the out-of-fold scores, retained so that
     # score_states() can put new records on the same scale as locked_scores.
     score_center = centers, score_scale = scales_raw,
@@ -298,9 +363,14 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     numerical_diagnostics = .measurement_numerical_diagnostics(full, model, n = n),
     fit_settings = fit_settings,
     provenance_record = fit_provenance,
-    measurement_engine = stats::setNames(lapply(construct_names, function(nm) list(estimator = full[[nm]]$estimator,
-      converged = full[[nm]]$converged, iterations = full[[nm]]$iterations,
-      folds_converged = unname(fold_converged[[nm]]), folds = model$folds)), construct_names)), class = "fit_states")
+    measurement_engine = stats::setNames(lapply(construct_names, function(nm) {
+      engine <- if (!is.null(full[[nm]])) full[[nm]] else {
+        b <- block_encoders[[nm]]; list(estimator = b$estimator, converged = b$converged, iterations = b$fitted$iterations)
+      }
+      list(estimator = engine$estimator,
+      converged = engine$converged, iterations = engine$iterations,
+      folds_converged = unname(fold_converged[[nm]]), folds = model$folds)
+    }), construct_names)), class = "fit_states")
 }
 
 # fit_states() for the simulation harnesses, which record convergence per job
@@ -427,7 +497,11 @@ respondent_information <- function(fit) {
       if (s$keys[j] < 0) { n <- n + 1L; out[[n]] <- data.frame(type="reverse_keyed", target=s$indicators[j], detail="Declared reverse key was applied.") }
     }
   }
-  if (ncol(scores) > 1L) for (i in seq_len(ncol(scores)-1L)) for (j in (i+1L):ncol(scores)) if (redundancy[i,j]^2 > .64) { n <- n + 1L; out[[n]] <- data.frame(type="redundancy", target=paste(colnames(scores)[i], colnames(scores)[j], sep=" / "), detail="Squared construct correlation exceeds 0.64.") }
+  # A higher-order construct and its own components overlap by design; their
+  # correlation is a loading, not redundancy.
+  own_block <- function(a, b) any(vapply(names(model$higher_order), function(h)
+    (a == h && b %in% model$higher_order[[h]]$components) || (b == h && a %in% model$higher_order[[h]]$components), logical(1)))
+  if (ncol(scores) > 1L) for (i in seq_len(ncol(scores)-1L)) for (j in (i+1L):ncol(scores)) if (redundancy[i,j]^2 > .64 && !own_block(colnames(scores)[i], colnames(scores)[j])) { n <- n + 1L; out[[n]] <- data.frame(type="redundancy", target=paste(colnames(scores)[i], colnames(scores)[j], sep=" / "), detail="Squared construct correlation exceeds 0.64.") }
   if (!length(out)) data.frame(type=character(), target=character(), detail=character()) else do.call(rbind, out)
 }
 
@@ -455,7 +529,7 @@ score_states <- function(fit, new_data) {
   expected <- unlist(lapply(fit$model$constructs, `[[`, "indicators"), use.names = FALSE)
   if (!identical(names(new_data), expected))
     stop("Scoring data columns must exactly match all declared indicators in their declared order.", call. = FALSE)
-  ans <- as.data.frame(lapply(fit$full_encoders, function(e) .predict_encoder(e, new_data[, e$indicators, drop = FALSE])))
+  ans <- as.data.frame(.raw_construct_scores(fit, new_data, .all_construct_names(fit$model)))
   if (is.null(fit$score_center) || is.null(fit$score_scale)) {
     warning("This fit predates stored score standardization; scores are returned on the raw posterior-mean ",
       "scale, not the locked_scores scale. Refit with fit_states() to score on the locked_scores scale.", call. = FALSE)
@@ -470,13 +544,16 @@ score_states <- function(fit, new_data) {
 #' @param fit A `fit_states` object.
 #' @param construct Name of a declared construct.
 #' @return A list containing measurement-engine metadata, held-out item metrics,
-#'   stability, relevant warnings, and exploratory residual dependence.
+#'   stability, relevant warnings, exploratory residual dependence, and, for a
+#'   [higher_order()] construct or one of its components, the block's
+#'   second-order loadings and diagnostics (`NULL` otherwise).
 #' @examples
 #' # construct_card(fit, "Trust")
 #' @export
 construct_card <- function(fit, construct) {
-  if (!inherits(fit, "fit_states") || !construct %in% names(fit$full_encoders)) stop("Unknown construct.", call. = FALSE)
-  indicators <- fit$model$constructs[[construct]]$indicators
+  if (!inherits(fit, "fit_states") || length(construct) != 1L ||
+      !construct %in% c(names(fit$full_encoders), names(fit$model$higher_order))) stop("Unknown construct.", call. = FALSE)
+  indicators <- .construct_indicators(fit$model, construct)
   # Item-level warnings carry the exact indicator name as their target; match on
   # exact membership so item "a1" does not also capture a warning for "a10".
   relevant <- fit$warnings$target == construct | fit$warnings$target %in% indicators
@@ -487,7 +564,17 @@ construct_card <- function(fit, construct) {
     p90_posterior_sd = stats::quantile(sd_col, .9, na.rm = TRUE, names = FALSE),
     information_spread = stats::quantile(sd_col, .9, na.rm = TRUE, names = FALSE) / stats::median(sd_col, na.rm = TRUE),
     stringsAsFactors = FALSE)
-  list(construct = construct, measurement_engine = fit$measurement_engine[[construct]], held_out_metrics = fit$item_metrics[fit$item_metrics$construct == construct, , drop = FALSE], stability = fit$stability[[construct]], warnings = fit$warnings[relevant, , drop = FALSE], residual_dependence = fit$residual_dependence[fit$residual_dependence$construct == construct, , drop = FALSE], respondent_information = respondent_information)
+  list(construct = construct, measurement_engine = fit$measurement_engine[[construct]], held_out_metrics = fit$item_metrics[fit$item_metrics$construct == construct, , drop = FALSE], stability = fit$stability[[construct]], warnings = fit$warnings[relevant, , drop = FALSE], residual_dependence = fit$residual_dependence[fit$residual_dependence$construct == construct, , drop = FALSE], respondent_information = respondent_information,
+    higher_order = .construct_card_higher_order(fit, construct))
+}
+
+# The construct's higher-order block, if any: its loadings and diagnostics.
+.construct_card_higher_order <- function(fit, construct) {
+  h <- .higher_order_block(fit$model, construct)
+  if (is.null(h) || is.null(fit$higher_order_diagnostics)) return(NULL)
+  rows <- fit$higher_order_diagnostics[fit$higher_order_diagnostics$higher_order == h, , drop = FALSE]
+  list(higher_order = h, role = if (identical(h, construct)) "higher_order" else "component",
+    loadings = if (identical(h, construct)) rows else rows[rows$component == construct, , drop = FALSE])
 }
 
 #' Return exploratory leave-one-item-out residual correlations

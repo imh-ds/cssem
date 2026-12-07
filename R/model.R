@@ -196,11 +196,13 @@ specify_measurement <- function(..., folds = 5L, preset = c("default", "explorat
   constructs <- list(...)
   if (!length(constructs) || is.null(names(constructs)) || any(names(constructs) == ""))
     stop("Every construct must be named, e.g. specify_measurement(Trust = ordinal(...)).", call. = FALSE)
-  bad <- !vapply(constructs, function(x) is.list(x) && !is.null(x$indicators) && !is.null(x$scales), logical(1))
-  if (any(bad)) stop("Each construct must be declared with ordinal() or continuous().", call. = FALSE)
+  is_higher <- vapply(constructs, inherits, logical(1), "cssem_higher_order")
+  bad <- !is_higher & !vapply(constructs, function(x) is.list(x) && !is.null(x$indicators) && !is.null(x$scales), logical(1))
+  if (any(bad)) stop("Each construct must be declared with ordinal(), continuous(), mixed_items(), manifest(), or higher_order().", call. = FALSE)
+  if (all(is_higher)) stop("Declare the first-order components of every higher_order() construct.", call. = FALSE)
   preset <- match.arg(preset)
   if (preset == "exploratory" && missing(folds)) folds <- 2L
-  .build_measurement(constructs, folds)
+  .attach_higher_order(.build_measurement(constructs[!is_higher], folds), constructs[is_higher])
 }
 
 #' Print a CS-SEM measurement model
@@ -212,5 +214,8 @@ specify_measurement <- function(..., folds = 5L, preset = c("default", "explorat
 print.cssem_model <- function(x, ...) {
   cat("CS-SEM measurement model (v", x$version, ")\n", sep = "")
   cat(length(x$constructs), "construct(s),", x$folds, "cross-fitting folds\n")
+  for (h in names(x$higher_order))
+    cat("Higher-order ", h, " <- ", paste(x$higher_order[[h]]$components, collapse = ", "),
+      if (isTRUE(x$higher_order[[h]]$equal_loadings)) " (equal loadings)" else "", "\n", sep = "")
   invisible(x)
 }

@@ -28,14 +28,17 @@
   retained <- seq_len(input_n) %in% as.integer(retained_ids)
   row_ids <- seq_len(input_n)
   row_names <- .sample_row_names(input_data)
-  score_matrix <- matrix(NA_real_, input_n, length(model$constructs),
-    dimnames = list(NULL, names(model$constructs)))
+  construct_names <- .all_construct_names(model)
+  score_matrix <- matrix(NA_real_, input_n, length(construct_names),
+    dimnames = list(NULL, construct_names))
   if (!is.null(scores) && nrow(as.data.frame(scores)) == length(retained_ids))
     score_matrix[retained, ] <- as.matrix(scores)
   rows <- list(); summaries <- list()
-  for (nm in names(model$constructs)) {
-    spec <- model$constructs[[nm]]
-    indicators <- spec$indicators
+  # A higher-order construct is accounted over every item of its block; a
+  # component stays accounted over its own items, so a component with none of
+  # its own items observed is prior_only even though the joint model scores it.
+  for (nm in construct_names) {
+    indicators <- .construct_indicators(model, nm)
     observed_n <- rowSums(!is.na(input_data[, indicators, drop = FALSE]))
     total_n <- length(indicators)
     status <- ifelse(!retained, "excluded",

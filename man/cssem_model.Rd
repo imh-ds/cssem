@@ -37,6 +37,7 @@ model <- cssem_model(list(
 \seealso{
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},
+\code{\link[=higher_order]{higher_order()}},
 \code{\link[=manifest]{manifest()}},
 \code{\link[=mixed_items]{mixed_items()}},
 \code{\link[=ordinal]{ordinal()}},
