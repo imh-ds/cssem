@@ -185,8 +185,8 @@ wellbeing_fit$higher_order_local_fit
 
 `measurement_parameters()` reports each component's second-order loading. The
 local fit table compares the correlation each pair of components should have
-under the higher-order model with a saturated estimate; residuals above .10 are
-flagged. With three components and free loadings the model reproduces every
+under the higher-order model with a saturated estimate; a residual is flagged
+when it exceeds .10 and is larger than sampling error would explain. With three components and free loadings the model reproduces every
 correlation, so the table has no degrees of freedom and flags nothing. The check
 becomes informative with four or more components, or three with
 `equal_loadings = TRUE`. A two-component block requires `equal_loadings = TRUE`.
@@ -196,8 +196,8 @@ mediator, or moderator. Paths between it and its own components are rejected,
 because that relationship is measurement, not structure. So is using both as
 predictors of the same outcome: the coefficients would not be interpretable.
 Components that do not appear in the structure need not be listed in `order`.
-Recovery and coverage simulations for higher-order constructs are registered but
-have not yet been run; see [`capabilities.md`](../docs/capabilities.md).
+A first round of recovery and coverage simulations led to revisions that have
+not yet been re-validated; see [`capabilities.md`](../docs/capabilities.md).
 
 ## Unique effects beyond the construct
 

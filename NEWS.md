@@ -33,8 +33,11 @@
   the items-only score. Two levels only; two-component blocks require
   `equal_loadings = TRUE`.
 * `fit$higher_order_local_fit` compares each implied component correlation with
-  a saturated pairwise estimate and warns when a residual exceeds .10 in an
-  over-identified block. `construct_card()` includes it.
+  a saturated pairwise estimate and warns when a residual in an
+  over-identified block exceeds .10 and is beyond sampling error (Bonferroni
+  z test over the block's pairs, with the saturated correlation's standard
+  error). The check is at the component level, so it cannot see an item that
+  cross-loads on another component. `construct_card()` includes it.
 * `associate()` and `check_model()` reject edges or directed paths between a
   higher-order construct and its own components, and their joint use as
   predictors of one outcome. `causal_effect()` and `causal_indirect_effect()`
@@ -43,8 +46,14 @@
 * New `higher_order_manifest()` and `validate_higher_order()` simulate
   second-order data and score loading, state, and reliability recovery,
   corrected-path coverage and type I error, misspecification detection, and
-  two-stage and lavaan comparators. The registered simulations have not been
-  run yet, so higher-order constructs are not in `supported_envelope()`.
+  two-stage and lavaan comparators. A first run found a .9 loading
+  underestimated in mixed blocks, an overstated higher-order reliability for
+  weak blocks at small n, and false local-fit flags at n = 200. Loadings are
+  now estimated by an ECME step with a weak (1 - gamma^2) prior, the
+  higher-order reliability is shrunk by the estimation-noise share of its
+  held-out score, and local-fit flags require a significant residual. These
+  changes have not been re-validated, so higher-order constructs are not in
+  `supported_envelope()`.
 
 ## Calibration of corrected-path p-values (2026-11-27)
 

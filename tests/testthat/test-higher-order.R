@@ -194,6 +194,10 @@ test_that("fit_states() fits a higher-order block jointly and locks every state"
   expect_identical(diag$component, c("A", "B", "C"))
   expect_true(all(abs(diag$loading) > .3 & abs(diag$loading) <= cssem:::.higher_order_gamma_bound))
   expect_true(all(diag$items_only_correlation > .8))
+  # The higher-order reliability is shrunk by the share of the held-out score
+  # that is estimation noise from the fold-specific loadings.
+  expect_true(all(diag$estimation_noise_share >= 0 & diag$estimation_noise_share < .5))
+  expect_lt(fit$reliability[["H"]], 1)
   expect_identical(fit$full_encoders$B$higher_order, "H")
   expect_identical(names(fit$full_encoders), c("X", "A", "B", "C", "Y"))
   expect_identical(fit$measurement_engine$H$estimator, "hierarchical_marginal")
@@ -334,6 +338,17 @@ test_that("mediation through a higher-order construct runs; causal estimands ref
 # ---------------------------------------------------------------------------
 # Phase 4: local fit diagnostic and validation harness.
 
+test_that("the loading step keeps a weak just-identified block off the bound", {
+  # Unpenalized, about a quarter of three-component blocks with loadings .5 at
+  # n = 133 put one loading at the bound (a Heywood case).
+  at_bound <- vapply(c(1L, 13L, 15L), function(seed) {
+    g <- .higher_order_validation_data(133L, 3L, "low", .3, seed = seed)
+    f <- .fit_block_encoder(g$data, g$model, "H", iterations = 4L)$fitted
+    any(f$boundary_loading) || max(abs(f$gamma)) > .85
+  }, logical(1))
+  expect_false(any(at_bound))
+})
+
 test_that("the pairwise saturated correlation recovers a known correlation", {
   set.seed(3); n <- 3000L; rho <- .6; nodes <- seq(-4, 4, length.out = 31L)
   a <- stats::rnorm(n); b <- rho * a + sqrt(1 - rho^2) * stats::rnorm(n)
@@ -342,14 +357,16 @@ test_that("the pairwise saturated correlation recovers a known correlation", {
     stats::dnorm(x[, 1L], outer(rep(1, n), nodes), .5, log = TRUE) +
       stats::dnorm(x[, 2L], outer(rep(1, n), nodes), .5, log = TRUE)
   }
-  expect_equal(.pairwise_saturated_correlation(lik(a), lik(b), nodes), rho, tolerance = .05)
+  saturated <- .pairwise_saturated_correlation(lik(a), lik(b), nodes)
+  expect_equal(saturated[["rho"]], rho, tolerance = .05)
+  expect_true(saturated[["se"]] > 0 && saturated[["se"]] < .1)
 })
 
 test_that("the local fit diagnostic reports residuals and flags only identified misfit", {
   fit <- ho_fixture$fit
   local_fit <- fit$higher_order_local_fit
   expect_named(local_fit, c("higher_order", "component_a", "component_b", "implied_correlation",
-    "saturated_correlation", "residual", "degrees_of_freedom", "informative", "flagged"))
+    "saturated_correlation", "residual", "se", "z", "degrees_of_freedom", "informative", "flagged"))
   expect_equal(nrow(local_fit), 3L)
   # Three free loadings reproduce three correlations exactly: nothing to test.
   expect_true(all(local_fit$degrees_of_freedom == 0L) && !any(local_fit$informative | local_fit$flagged))
@@ -364,6 +381,7 @@ test_that("the local fit diagnostic reports residuals and flags only identified 
   misfit <- .higher_order_local_fit(block, ho_fixture$sim$data)
   expect_true(all(misfit$informative) && all(misfit$degrees_of_freedom == 2L))
   expect_true(all(misfit$flagged))
+  expect_true(all(abs(misfit$z) > 3))
 })
 
 test_that("the higher-order validation manifest and generator are well formed", {
@@ -371,9 +389,13 @@ test_that("the higher-order validation manifest and generator are well formed", 
   full <- higher_order_manifest("full")
   expect_true(all(c("scenario", "n", "components", "gamma_pattern", "beta", "misspecification",
     "loading", "items") %in% names(full)))
-  expect_equal(nrow(full), 3L * 3L * 3L * 2L + 4L)
+  expect_equal(nrow(full), 3L * 3L * 3L * 2L + 6L)
   expect_false(anyDuplicated(full$scenario) > 0L)
-  expect_true(all(screening$scenario %in% c("k3_mixed", "k2_equal", "k4_null_effect", "k4_uncaused", "k4_cross_loading")))
+  expect_true(all(screening$scenario %in% c("k3_mixed", "k2_equal", "k4_null_effect", "k4_uncaused", "k4_cross_loading",
+    "k4_two_factor")))
+  two_factor <- .higher_order_validation_data(4000L, 4L, "mixed", .3, "two_factor", seed = 6L)
+  r <- stats::cor(two_factor$truth$theta)
+  expect_lt(r["A", "C"], .26); expect_gt(r["C", "D"], .28)
   generated <- .higher_order_validation_data(400L, 4L, "mixed", .3, "none", seed = 5L)
   expect_identical(generated$components, c("A", "B", "C", "D"))
   expect_equal(unname(generated$truth$gamma), c(.9, .7, .5, .7))

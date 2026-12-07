@@ -18,8 +18,10 @@ Scenarios for \code{\link[=validate_higher_order]{validate_higher_order()}}. The
 number of components (2 with equal loadings, 3, 4), the pattern of
 second-order loadings (all .5, mixed .9/.7/.5, all .9), sample size (200,
 500, 1000), and the structural effect of the higher-order state on an outcome
-(0, .3), and adds four misspecified four-component scenarios: a component not
-driven by the higher-order state, and a cross-loading item.
+(0, .3), and adds six misspecified four-component scenarios: a component not
+driven by the higher-order state and a cross-loading item (mild, for
+robustness), and a block whose second half is driven by a second state (for
+detection by the local fit diagnostic).
 }
 \examples{
 higher_order_manifest("screening")

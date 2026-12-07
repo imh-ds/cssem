@@ -209,7 +209,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   # Higher-order blocks: one joint encoder per training fold scores the held-out
   # fold for every component and the higher-order state (spec D2: component
   # locked scores come from the joint model).
-  block_encoders <- list(); block_diagnostics <- list(); block_local_fit <- list()
+  block_encoders <- list(); block_diagnostics <- list(); block_local_fit <- list(); block_noise <- list()
   for (h in names(blocks)) {
     comps <- blocks[[h]]$components
     levels_h <- stats::setNames(lapply(comps, function(cn) {
@@ -218,6 +218,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     }), comps)
     fold_converged[c(comps, h)] <- 0L
     items_only <- matrix(NA_real_, n, length(comps), dimnames = list(NULL, comps))
+    every_fold <- matrix(NA_real_, n, model$folds)
     for (k in seq_len(model$folds)) {
       train <- data[fold != k, , drop = FALSE]; test <- data[fold == k, , drop = FALSE]
       enc <- .fit_block_encoder(train, model, h, iterations, levels_h, tolerance, quadrature)
@@ -238,6 +239,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       locked[fold == k, h] <- moments$mean
       oof_variance[fold == k, h] <- moments$variance
       oof_posterior[[h]][fold == k, ] <- post$eta
+      every_fold[, k] <- drop(.block_posterior(enc, data)$eta %*% enc$nodes)
     }
     full_block <- .fit_block_encoder(data, model, h, iterations, tolerance = tolerance, nodes = quadrature)
     block_encoders[[h]] <- full_block
@@ -253,6 +255,13 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       items_only_correlation = vapply(comps, function(cn)
         stats::cor(locked[, cn], items_only[, cn], use = "complete.obs"), numeric(1)),
       converged = isTRUE(full_block$converged), row.names = NULL, stringsAsFactors = FALSE)
+    # Estimation noise in the held-out higher-order score. Each fold's encoder
+    # scores every respondent; two training sets share (F - 2) / (F - 1) of
+    # their rows, so the spread of a respondent's scores across encoders is
+    # 1 / (F - 1) of one encoder's estimation variance.
+    noise <- (model$folds - 1L) * mean(apply(every_fold, 1L, stats::var), na.rm = TRUE)
+    block_noise[[h]] <- noise
+    block_diagnostics[[h]]$estimation_noise_share <- noise / stats::var(locked[, h], na.rm = TRUE)
     if (any(full_block$fitted$boundary_loading))
       warning(sprintf(paste0("Higher-order construct '%s': loading for %s reached the %.2f bound; ",
         "the component is indistinguishable from the higher-order state at this quadrature resolution."),
@@ -262,7 +271,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     if (any(local_fit$flagged)) {
       bad <- local_fit[local_fit$flagged, , drop = FALSE]
       warning(sprintf(paste0("Higher-order construct '%s' does not reproduce the correlation between %s: ",
-        "|implied - saturated| exceeds %.2f (see fit$higher_order_local_fit)."), h,
+        "|implied - saturated| exceeds %.2f beyond sampling error (see fit$higher_order_local_fit)."), h,
         paste(sprintf("%s and %s", bad$component_a, bad$component_b), collapse = "; "),
         .higher_order_local_fit_threshold), call. = FALSE)
     }
@@ -299,6 +308,16 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     error <- mean(oof_variance[, nm], na.rm = TRUE)
     if (!is.finite(signal) || !is.finite(error) || signal <= 0) NA_real_ else signal / (signal + error)
   }, numeric(1))
+  # Higher-order states: the model-based reliability assumes the loadings are
+  # known, but each fold estimates them, and the noise this adds to the score
+  # is not error the posterior knows about. Shrink by the share of the score's
+  # variance that is estimation noise. With weak loadings (.5) and n = 200 the
+  # uncorrected value overstated the squared correlation with the true state
+  # by .04 to .08; corrected, by .00 to .05.
+  for (h in names(block_noise)) {
+    share <- block_noise[[h]] / stats::var(locked[, h], na.rm = TRUE)
+    if (is.finite(share) && is.finite(reliability[[h]])) reliability[[h]] <- reliability[[h]] * max(0, 1 - share)
+  }
   # Per-respondent posterior SD on the standardized score scale (heteroskedastic
   # respondent information; NA where no latent grid was used).
   score_posterior_sd <- sweep(sqrt(oof_variance), 2L, scales_raw, "/")
