@@ -8,6 +8,10 @@ name: Diagnostic simulations
 #   fold_shift           CSEM-28: does fold-level encoder error narrow the
 #                        higher-order beta interval? (as-is vs within-fold
 #                        centered scores)
+#   interval_coverage    CSEM-28: corrected interval (BCa, >= t * SE wide) vs
+#                        percentile on simulated scores
+# The matrix lists the experiments for the next tag; finished ones are removed
+# (their scripts stay in inst/scripts/diagnostics/).
 
 on:
   push:
@@ -24,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        experiment: [omnibus-calibration, fold-shift]
+        experiment: [interval-coverage]
         shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
     steps:
       - uses: actions/checkout@v4

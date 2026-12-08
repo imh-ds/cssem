@@ -5,6 +5,7 @@ expected <- as.integer(Sys.getenv("SIM_NSHARDS", NA))
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 read_all <- function(prefix) {
   files <- list.files(indir, pattern = sprintf("^%s_shard_[0-9]+\\.csv$", prefix), recursive = TRUE, full.names = TRUE)
+  if (!length(files)) return(NULL)
   present <- as.integer(sub(sprintf("^%s_shard_([0-9]+)\\.csv$", prefix), "\\1", basename(files)))
   missing <- if (is.na(expected)) integer() else setdiff(seq_len(expected), present)
   cat(sprintf("\n== %s: %d shard files, missing: %s\n", prefix, length(files),
@@ -22,6 +23,16 @@ if (!is.null(o)) {
   cell <- aggregate(cbind(boot = p_boot < .05, chisq = p_chisq < .05) ~ scenario, o, mean)
   print(cell[order(-cell$boot), ], row.names = FALSE)
   utils::write.csv(cell, file.path(outdir, "omnibus-calibration-by-cell.csv"), row.names = FALSE)
+}
+ic <- read_all("interval_coverage")
+if (!is.null(ic)) {
+  ic$cover <- ic$low <= ic$beta & ic$beta <= ic$high
+  ic$cover_pct <- ic$pct_low <= ic$beta & ic$beta <= ic$pct_high
+  s <- aggregate(cbind(cover, cover_pct, reject = p < .05, width = high - low, width_pct = pct_high - pct_low) ~ n + beta + rel,
+    ic, function(x) round(mean(x, na.rm = TRUE), 4))
+  s$reps <- as.vector(table(interaction(ic$n, ic$beta, ic$rel, drop = TRUE))[interaction(s$n, s$beta, s$rel, drop = TRUE)])
+  print(s, row.names = FALSE)
+  utils::write.csv(s, file.path(outdir, "interval-coverage-summary.csv"), row.names = FALSE)
 }
 f <- read_all("fold_shift")
 if (!is.null(f)) {

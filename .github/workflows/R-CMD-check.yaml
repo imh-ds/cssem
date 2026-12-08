@@ -1,6 +1,8 @@
 on:
   push:
     branches: [main]
+    # A pushed `check-*` tag runs the check on that commit without a PR.
+    tags: ['check-*']
   pull_request:
 
 name: R-CMD-check
