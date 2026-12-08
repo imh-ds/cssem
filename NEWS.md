@@ -1,5 +1,32 @@
 # cssem (development version)
 
+## Gated constructs for skip logic (2026-12-08)
+
+* New `gated(items, given = ~ condition)` declares a construct that was asked
+  only when a condition on observed columns holds (for example the items on a
+  product asked only of its users). Rows whose gate is false are skipped by
+  design: they get no score, the sample ledger counts them as `skipped`, apart
+  from nonresponse, and answers on them are ignored with a warning. A row
+  whose gate column is missing is counted as `gate_unknown`. The construct's
+  scale and reliability are set on the rows that were asked.
+* `associate()` fits each equation on the rows where all of its constructs
+  were asked; effect tables carry `population` and `n_used`. A predictor built
+  from the gate column itself is refused, as are equality constraints while
+  gates exist.
+* `indirect_effect()` and the moderation functions combine paths only within
+  one shared population and report it; the causal functions refuse gated
+  constructs; `unique_effects()` and `group_comparison()` decline gated
+  equations; `predict()` returns `not_eligible` or `gate_unknown` rows;
+  `fitted()` and `residuals()` are `NA` outside an equation's rows;
+  `parameter_table()`, `print()`, and `evidence_report()` show each equation's
+  population and rows.
+* New `gated_manifest()` and `validate_gated()` simulate a gated outcome
+  (gate rates .3 to .8, with and without an unmeasured cause shared by the
+  gate and the outcome, a gated predictor, nonresponse among the eligible, and
+  answers despite a false gate) and score bias, coverage, and type I error
+  against each path's population target, the sample ledger, and listwise,
+  lavaan FIML, and pairwise sum-score comparators.
+
 ## Corrected-path intervals (2026-12-08)
 
 * `associate()`'s corrected interval is now BCa-shaped (jackknife

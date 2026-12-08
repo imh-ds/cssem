@@ -380,6 +380,22 @@ imputed or pooled into observed-information counts.
 
 **Tracking commits:** `311ec2d`, `8cb4304`, `d9d370b`, `e5f4ff8`.
 
+**Extension, gated constructs for skip logic (2026-12-08):** a construct asked
+only of some respondents was previously either treated as nonresponse (scores
+at the prior mean for skipped rows, which lowered its reliability and
+stretched its scale) or required splitting the data by hand. `gated()` in
+[model.R](../R/model.R) declares the condition; skipped rows have their own
+ledger status, and `associate()` fits each equation on its own population
+([gated-structure.R](../R/gated-structure.R) carries the downstream rules for
+mediation, moderation, causal, prediction, and reporting functions). The
+estimand is the effect among the eligible: it is not a model of what skipped
+respondents would have answered, which is what FIML comparators estimate. The
+validation harness (`gated_manifest()`, `validate_gated()`, and
+`.github/workflows/gated-sim.yaml`) gates bias below .03 and coverage and type I
+error within two Monte Carlo standard errors in cells without an unmeasured
+cause shared by the gate and the outcome; its run is pending. Design: Relay
+task CSEM-32.
+
 ### [x] G6. Measurement split control and honest outer validation
 
 **Evidence/gap:** [fit_states()](../R/fit.R#L40) randomly assigns folds from the

@@ -230,8 +230,47 @@ disattenuated effect of the item's specific factor, and it is not causal.
 the model's own dependence is removed, a sign that the construct may be two
 factors rather than one item with a specific effect. For a higher-order block,
 the component rows also report `latent_estimate`, the specific factor's effect
-on the latent outcome. Simulations that calibrate these tests are registered but
-have not yet been run.
+on the latent outcome. In simulation the omnibus and per-unit tests held their
+nominal type I error, and component intervals covered at their nominal rate.
+
+## Constructs asked of only some respondents
+
+Surveys often ask a block only when an earlier answer makes it relevant: the
+satisfaction items about a product only of people who use it. Those skipped
+answers are not missing at random; they do not exist. Wrap the declaration in
+`gated()` and give the condition as a one-sided formula on observed columns.
+
+```{r gated, warning=FALSE}
+set.seed(31)
+n <- 300
+interest <- rnorm(n)
+use <- as.integer(.8 * interest + rnorm(n) > 0)
+satisfaction <- .4 * interest + sqrt(.84) * rnorm(n)
+item <- function(z) cut(.8 * z + rnorm(n, sd = .6), c(-Inf, -1.5, -.5, .5, 1.5, Inf), labels = FALSE)
+gated_data <- data.frame(i1 = item(interest), i2 = item(interest), i3 = item(interest), use = use,
+  s1 = item(satisfaction), s2 = item(satisfaction), s3 = item(satisfaction))
+gated_data[use == 0, c("s1", "s2", "s3")] <- NA
+gated_model <- specify_measurement(
+  Interest = ordinal("i1", "i2", "i3"),
+  Use = manifest("use"),
+  Satisfaction = gated(ordinal("s1", "s2", "s3"), given = ~ use == 1),
+  folds = 3
+)
+gated_fit <- fit_states(gated_model, gated_data, seed = 32, iterations = 4, diagnostics = FALSE)
+gated_association <- associate(gated_fit, specify_structure(Use ~ Interest, Satisfaction ~ Interest),
+  structural_repeats = 1, seed = 33)
+gated_association
+```
+
+Each equation uses the rows where its constructs were asked, and the printout
+names that population. `Use ~ Interest` uses every row; `Satisfaction ~
+Interest` uses only the users, and its effect describes them, not what
+non-users would have said. Rows skipped by design appear in
+`sample_accounting()` as `skipped`, apart from nonresponse. A predictor built
+from the gate column itself (here `Use` in the satisfaction equation) is
+refused, because within the users it is constant. Indirect effects combine
+paths only within one shared population, and causal estimands refuse gated
+constructs.
 
 ## Optional causal estimand
 

@@ -233,3 +233,66 @@ test_that("unique effects and group comparison decline gated equations with a re
   expect_error(group_comparison(gate_downstream$simple, group = rep(1:2, length.out = 400L)),
     "does not support gated\\(\\) constructs yet \\('D'\\)")
 })
+
+# Phase 4: validation harness.
+
+test_that("the gated validation manifest has the planned grid and stress scenarios", {
+  screening <- gated_manifest("screening")
+  full <- gated_manifest("full")
+  expect_true(all(c("scenario", "n", "beta", "rho_u", "gate_rate", "stress") %in% names(full)))
+  expect_equal(nrow(full), 2 * 2 * 2 * 3 + 2 * 3)
+  expect_false(anyDuplicated(full$scenario) > 0)
+  expect_setequal(unique(full$stress), c("none", "gated_predictor", "mar_nonresponse", "stray_answers"))
+  expect_true(all(screening$scenario %in% full$scenario))
+  expect_error(validate_gated(full[, -2L]), "missing required")
+  bad <- screening[1, ]; bad$stress <- "other"
+  expect_error(validate_gated(bad), "stress must be")
+})
+
+test_that("the gated generator hides D outside the gate and hits its gate rate", {
+  g <- .gated_validation_data(4000, .4, 0, .3, seed = 11L)
+  d_items <- paste0("d", 1:4)
+  expect_equal(mean(g$asked), .3, tolerance = .03)
+  expect_true(all(is.na(as.matrix(g$data[!g$asked, d_items]))))
+  expect_true(all(!is.na(as.matrix(g$data[g$asked, d_items]))))
+  expect_identical(g$data$c == 1L, g$asked)
+  stray <- .gated_validation_data(4000, .4, 0, .5, "stray_answers", seed = 11L)
+  expect_lt(abs(mean(stray$stray[!stray$asked]) - .05), .015)
+  expect_true(all(!is.na(as.matrix(stray$data[stray$stray, d_items]))))
+  mar <- .gated_validation_data(4000, .4, 0, .5, "mar_nonresponse", seed = 11L)
+  expect_lt(abs(mean(mar$nonresponse[mar$asked]) - .2), .03)
+  expect_false(any(mar$nonresponse & !mar$asked))
+  expect_gt(mean(mar$truth$a[mar$nonresponse]), mean(mar$truth$a[mar$asked & !mar$nonresponse]))
+  expect_identical(.gated_validation_data(300, .4, 0, .5, "gated_predictor", seed = 1L)$paths,
+    c("D_E", "A_B", "B_Use", "B_D"))
+})
+
+test_that("gated targets are standardized slopes in each path's population", {
+  t0 <- .gated_targets(0, 0, .5)
+  expect_equal(t0[["A_B"]], .5, tolerance = .01)
+  expect_equal(t0[["B_D"]], 0, tolerance = .01)
+  t4 <- .gated_targets(.4, 0, .5)
+  # Selection on B shrinks its spread among the eligible, so the standardized
+  # slope sits below beta although the raw slope is beta.
+  expect_lt(t4[["B_D"]], .4)
+  expect_equal(t4[["rate"]], .5, tolerance = .01)
+  # Selection on an unmeasured cause of D biases the conditional slope away
+  # from the no-confounding value.
+  expect_gt(abs(.gated_targets(0, .5, .5)[["B_D"]]), .05)
+})
+
+test_that("validate_gated() scores the gated fit on the eligible rows", {
+  skip_on_cran()
+  setting <- gated_manifest("screening")[1, ]
+  out <- validate_gated(setting, reps = 1L, iterations = 4L, max_iterations = 4L, eiv_bootstrap = 0L,
+    comparators = FALSE)
+  expect_true(all(out$engine == "cssem"))
+  expect_setequal(out$metric, c("A_B", "B_Use", "B_D", "reliability_D", "scored_outside_gate",
+    "ledger_skipped", "ledger_nonresponse"))
+  bd <- out[out$metric == "B_D", ]
+  expect_equal(bd$n_used, bd$n_eligible)
+  expect_equal(out$n_used[out$metric == "A_B"], setting$n)
+  expect_equal(out$estimate[out$metric == "scored_outside_gate"], 0)
+  expect_equal(out$estimate[out$metric %in% c("ledger_skipped", "ledger_nonresponse")], c(1, 1))
+  expect_lt(abs(bd$error), .4)
+})
