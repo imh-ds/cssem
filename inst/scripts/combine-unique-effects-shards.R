@@ -7,7 +7,9 @@
 #   null cells (no unit carries an effect): per-unit type I error at .05 and
 #     the omnibus rejection rate in [GATE_TYPE1_LOW, GATE_TYPE1_HIGH] (.025, .075)
 #   component cells: latent interval coverage of the carrier (delta > 0) or of
-#     every unit (delta = 0) in [GATE_COVER_LOW, GATE_COVER_HIGH] (.92, .97)
+#     every unit (delta = 0) within GATE_COVER_K (2) Monte Carlo standard
+#     errors of GATE_COVER_NOMINAL (.95), for the number of intervals
+#     (owner decision 2026-12-07)
 # Stress scenarios are gated the same way and reported with `stress`, so a
 # failing one can be listed as outside the envelope.
 #
@@ -18,7 +20,9 @@ indir  <- Sys.getenv("SIM_INDIR", "sim-artifacts")
 outdir <- Sys.getenv("SIM_OUTDIR", "sim-combined")
 num_env <- function(key, default) as.numeric(Sys.getenv(key, default))
 gate <- list(type1_low = num_env("GATE_TYPE1_LOW", ".025"), type1_high = num_env("GATE_TYPE1_HIGH", ".075"),
-  cover_low = num_env("GATE_COVER_LOW", ".92"), cover_high = num_env("GATE_COVER_HIGH", ".97"))
+  cover_nominal = num_env("GATE_COVER_NOMINAL", ".95"), cover_k = num_env("GATE_COVER_K", "2"))
+cover_band <- function(m) gate$cover_nominal + c(-1, 1) * gate$cover_k *
+  sqrt(gate$cover_nominal * (1 - gate$cover_nominal) / m)
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
 write_tab <- function(x, name) utils::write.csv(x, file.path(outdir, name), row.names = FALSE)
 mcse <- function(x) if (length(x) > 1L) stats::sd(x) / sqrt(length(x)) else NA_real_
@@ -30,10 +34,22 @@ if (!length(files)) stop("No unique-effects shard files found in ", indir, call.
 raw <- do.call(rbind, lapply(files, utils::read.csv, stringsAsFactors = FALSE))
 failures <- unlist(lapply(list.files(indir, pattern = "^failed_.*\\.txt$", recursive = TRUE, full.names = TRUE), readLines))
 
+# A shard whose runner died uploads nothing and writes no failure file, so
+# compare the shard files present with the shard count the workflow ran.
+expected_shards <- as.integer(Sys.getenv("SIM_NSHARDS", NA))
+present_shards <- as.integer(sub("^unique_effects_shard_([0-9]+)\\.csv$", "\\1", basename(files)))
+missing_shards <- if (is.na(expected_shards)) integer() else setdiff(seq_len(expected_shards), present_shards)
+if (length(missing_shards)) warning(sprintf("Missing shard file(s): %s. Their replications are absent from every cell.",
+  paste(missing_shards, collapse = ", ")), call. = FALSE)
+
 key <- c("scenario", "replication", "engine", "unit")
 duplicates <- sum(duplicated(raw[key]))
 first <- raw$engine == "cssem" & raw$unit == "(omnibus)"
 integrity <- data.frame(rows = nrow(raw), duplicate_keys = duplicates, failed_jobs = length(failures),
+  expected_shards = expected_shards, missing_shards = length(missing_shards),
+  missing_shard_ids = paste(missing_shards, collapse = ";"),
+  min_reps_per_cell = min(table(unique(raw[c("scenario", "replication")])$scenario)),
+  max_reps_per_cell = max(table(unique(raw[c("scenario", "replication")])$scenario)),
   commits = paste(unique(stats::na.omit(raw$source_commit)), collapse = ";"),
   cssem_versions = paste(unique(stats::na.omit(raw$package_version)), collapse = ";"),
   cssem_converged = mean(raw$measurement_converged[first] %in% TRUE),
@@ -92,19 +108,20 @@ gate_rows <- do.call(rbind, lapply(split(cssem, cssem$scenario), function(d) {
   null_cell <- all(d$role %in% c("null", "omnibus"))
   type1 <- if (null_cell) d$rejection_05[d$role == "null"] else NA_real_
   omnibus <- d$rejection_05[d$role == "omnibus"]
-  coverage <- if (d$family[[1L]] == "component") {
-    d$coverage[d$role == if (null_cell) "null" else "carrier"]
-  } else NA_real_
+  coverage_role <- if (null_cell) "null" else "carrier"
+  coverage <- if (d$family[[1L]] == "component") d$coverage[d$role == coverage_role] else NA_real_
+  band <- if (d$family[[1L]] == "component") cover_band(d$intervals[d$role == coverage_role][1L]) else c(NA_real_, NA_real_)
   checks <- c(
     if (null_cell) c(type1 = in_band(type1, gate$type1_low, gate$type1_high),
       omnibus = in_band(omnibus, gate$type1_low, gate$type1_high)),
-    if (d$family[[1L]] == "component") c(coverage = in_band(coverage, gate$cover_low, gate$cover_high)))
+    if (d$family[[1L]] == "component") c(coverage = in_band(coverage, band[[1L]], band[[2L]])))
   data.frame(scenario = d$scenario[[1L]], family = d$family[[1L]], stress = d$stress[[1L]], n = d$n[[1L]],
     delta = d$delta[[1L]], beta_true = d$beta_true[[1L]], null_cell = null_cell,
     unit_type_i = if (length(type1)) type1[[1L]] else NA_real_,
     omnibus_rejection = if (length(omnibus)) omnibus[[1L]] else NA_real_,
     carrier_power_holm = if (any(d$role == "carrier")) d$rejection_holm_05[d$role == "carrier"][[1L]] else NA_real_,
     latent_coverage = if (length(coverage)) coverage[[1L]] else NA_real_,
+    coverage_low = band[[1L]], coverage_high = band[[2L]],
     release_gate = if (!length(checks)) "not gated" else if (all(checks)) "pass" else "fail",
     gate_thresholds = "provisional", stringsAsFactors = FALSE)
 }))
