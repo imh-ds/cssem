@@ -303,6 +303,13 @@ check_data <- function(data, model, folds = NULL) {
         action = "Increase the sample or reduce folds; sparse folds can destabilize scores.")
   }
   if (length(missing)) return(.preflight_table(rows, "cssem_data_check"))
+  # Skip logic: rows not asked a gated construct are not item nonresponse.
+  eligibility <- tryCatch(.gate_eligibility(model, data), error = function(e) e)
+  if (inherits(eligibility, "error")) {
+    add(stage = "data", code = "invalid_gate", message = conditionMessage(eligibility),
+      action = "Fix the gated() condition or supply the columns it uses.")
+    return(.preflight_table(rows, "cssem_data_check"))
+  }
   # Item checks run per first-order construct; a higher-order construct has no
   # items of its own (its components' items are checked here).
   for (nm in names(model$constructs)) {
@@ -351,7 +358,7 @@ check_data <- function(data, model, folds = NULL) {
       add(stage = "data", construct = nm, code = "zero_information_construct",
         message = "No declared item is observed for this construct.",
         action = "Supply observed indicators or omit the construct from this fit.")
-    no_item <- which(!observed_block)
+    no_item <- which(!observed_block & (if (is.null(eligibility[[nm]])) TRUE else eligibility[[nm]] %in% TRUE))
     if (length(no_item)) for (row in no_item)
       add(severity = "warning", stage = "data", construct = nm, row = row,
         code = "zero_information_row", message = "A row has no observed indicators for this construct.",

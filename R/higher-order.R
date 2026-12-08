@@ -243,6 +243,9 @@ higher_order <- function(..., equal_loadings = FALSE) {
     manifest <- b$components[vapply(b$components, function(x) isTRUE(model$constructs[[x]]$manifest), logical(1))]
     if (length(manifest)) stop(sprintf("'%s' uses manifest() construct '%s' as a component; components need fitted items.",
       h, manifest[1L]), call. = FALSE)
+    gated_comp <- b$components[vapply(b$components, function(x) !is.null(model$constructs[[x]]$gate), logical(1))]
+    if (length(gated_comp)) stop(sprintf(paste0("'%s' uses gated() construct '%s' as a component; a higher-order block ",
+      "assumes one population, so gated components are not supported."), h, gated_comp[1L]), call. = FALSE)
     shared <- intersect(b$components, used)
     if (length(shared)) stop(sprintf("Component '%s' belongs to more than one higher-order construct.", shared[1L]), call. = FALSE)
     if (length(b$components) == 2L && !isTRUE(b$equal_loadings))

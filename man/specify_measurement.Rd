@@ -8,7 +8,8 @@ specify_measurement(..., folds = 5L, preset = c("default", "exploratory"))
 }
 \arguments{
 \item{...}{Named construct declarations, each an \code{\link[=ordinal]{ordinal()}},
-\code{\link[=continuous]{continuous()}}, \code{\link[=mixed_items]{mixed_items()}}, or \code{\link[=manifest]{manifest()}} call.}
+\code{\link[=continuous]{continuous()}}, \code{\link[=mixed_items]{mixed_items()}}, or \code{\link[=manifest]{manifest()}} call, optionally wrapped
+in \code{\link[=gated]{gated()}} for skip logic.}
 
 \item{folds}{Number of cross-fitting folds. Must be at least two.}
 
@@ -34,6 +35,7 @@ model <- specify_measurement(
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},
 \code{\link[=cssem_model]{cssem_model()}},
+\code{\link[=gated]{gated()}},
 \code{\link[=higher_order]{higher_order()}},
 \code{\link[=manifest]{manifest()}},
 \code{\link[=mixed_items]{mixed_items()}},

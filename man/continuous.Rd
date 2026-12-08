@@ -22,6 +22,7 @@ Declare continuous indicators for a construct
 \seealso{
 Other model specification functions:
 \code{\link[=cssem_model]{cssem_model()}},
+\code{\link[=gated]{gated()}},
 \code{\link[=higher_order]{higher_order()}},
 \code{\link[=manifest]{manifest()}},
 \code{\link[=mixed_items]{mixed_items()}},

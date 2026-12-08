@@ -22,7 +22,8 @@
 }
 
 .measurement_sample_ledger <- function(model, input_data, retained_ids,
-                                       scores = NULL, policy = "partial", cluster_ids = NULL) {
+                                       scores = NULL, policy = "partial", cluster_ids = NULL,
+                                       eligibility = list()) {
   if (!is.data.frame(input_data)) stop("input_data must be a data frame.", call. = FALSE)
   input_n <- nrow(input_data)
   retained <- seq_len(input_n) %in% as.integer(retained_ids)
@@ -50,6 +51,16 @@
         ifelse(status == "partial", "partial_indicator_observation", "")))
     reason[retained & !finite_score] <- ifelse(nzchar(reason[retained & !finite_score]),
       paste0(reason[retained & !finite_score], ";nonfinite_score"), "nonfinite_score")
+    # Skip logic: a row not asked a gated construct is skipped by design (or
+    # gate_unknown), not missing; it has no score by design, and its own items
+    # do not count.
+    gate <- eligibility[[nm]]
+    if (!is.null(gate)) {
+      skipped <- retained & gate %in% FALSE; unknown <- retained & is.na(gate)
+      status[skipped] <- "skipped"; reason[skipped] <- "skipped_by_design"
+      status[unknown] <- "gate_unknown"; reason[unknown] <- "gate_unknown"
+      observed_n[skipped | unknown] <- 0L
+    }
     rows[[nm]] <- data.frame(stage = "measurement", target = nm, row_id = row_ids,
       row_name = row_names,
       unit_id = if (is.null(cluster_ids)) rep(NA_character_, input_n) else as.character(cluster_ids),
@@ -64,6 +75,8 @@
       n_complete = sum(retained & status == "complete"),
       n_partial = sum(retained & status == "partial"),
       n_prior_only = sum(retained & status == "prior_only"),
+      n_skipped = sum(retained & status == "skipped"),
+      n_gate_unknown = sum(retained & status == "gate_unknown"),
       independent_unit_n = if (is.null(cluster_ids)) NA_integer_ else
         length(unique(cluster_ids[retained])),
       n_excluded = sum(!retained), stringsAsFactors = FALSE)
@@ -168,16 +181,19 @@
     input_status <- .measurement_status(fit, seq_len(input_n), required)
     prior_only <- if (ncol(input_status)) apply(input_status == "prior_only", 1L, any) else rep(FALSE, input_n)
     excluded_measurement <- if (ncol(input_status)) apply(input_status == "excluded", 1L, any) else rep(FALSE, input_n)
+    skipped <- if (ncol(input_status)) apply(input_status == "skipped", 1L, any) else rep(FALSE, input_n)
+    gate_unknown <- if (ncol(input_status)) apply(input_status == "gate_unknown", 1L, any) else rep(FALSE, input_n)
     required_observed <- if (ncol(input_status))
       apply(input_status == "complete" | input_status == "partial", 1L, all) else rep(TRUE, input_n)
     status <- ifelse(!available, "excluded", ifelse(complete, "included", "excluded"))
     # associate() applies one complete-case rule across every declared
     # construct, so a row can be excluded here although this outcome's own
     # constructs are observed.
-    reason <- ifelse(!available & prior_only, "prior_only_measurement",
+    reason <- ifelse(skipped, "skipped_by_design", ifelse(gate_unknown, "gate_unknown",
+      ifelse(!available & prior_only, "prior_only_measurement",
       ifelse(!available & excluded_measurement, "measurement_excluded",
         ifelse(!available & required_observed, "other_declared_construct_incomplete",
-          ifelse(complete, "", "missing_score"))))
+          ifelse(complete, "", "missing_score"))))))
     rows[[outcome]] <- data.frame(stage = "structural", target = outcome,
       row_id = seq_len(input_n), row_name = input_names,
       indicators_observed = as.integer(observed_n), indicators_total = length(required),
@@ -187,7 +203,8 @@
     summaries[[outcome]] <- data.frame(stage = "structural", target = outcome,
       n_total = input_n, n_retained = sum(available), n_effective = sum(complete),
       n_score_finite = sum(complete), n_complete = sum(complete), n_partial = 0L,
-      n_prior_only = sum(prior_only), independent_unit_n = if (is.null(input_units)) NA_integer_ else
+      n_prior_only = sum(prior_only), n_skipped = sum(skipped & !complete), n_gate_unknown = sum(gate_unknown & !complete),
+      independent_unit_n = if (is.null(input_units)) NA_integer_ else
         length(unique(input_units[which(complete)])),
       n_excluded = sum(!complete), stringsAsFactors = FALSE)
   }
@@ -233,7 +250,7 @@
   summary <- data.frame(stage = stage, target = target, n_total = input_n,
     n_retained = sum(available), n_effective = sum(complete),
     n_score_finite = sum(complete), n_complete = sum(complete), n_partial = 0L,
-    n_prior_only = 0L, independent_unit_n = if (is.null(input_units)) NA_integer_ else
+    n_prior_only = 0L, n_skipped = 0L, n_gate_unknown = 0L, independent_unit_n = if (is.null(input_units)) NA_integer_ else
       length(unique(input_units[which(complete)])),
     n_excluded = sum(!complete), stringsAsFactors = FALSE)
   list(summary = summary, rows = rows, retained_n = sum(available),

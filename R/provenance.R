@@ -14,7 +14,8 @@
   constructs <- lapply(model$constructs, function(spec) {
     list(indicators = as.character(spec$indicators), scales = as.character(spec$scales),
       keys = as.integer(spec$keys), manifest = isTRUE(spec$manifest),
-      reliability = spec$reliability, standardize = spec$standardize)
+      reliability = spec$reliability, standardize = spec$standardize,
+      gate = if (is.null(spec$gate)) NULL else paste(deparse(spec$gate), collapse = " "))
   })
   out <- list(constructs = constructs, folds = as.integer(model$folds), version = model$version)
   if (length(model$higher_order)) out$higher_order <- lapply(model$higher_order, function(b)

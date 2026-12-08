@@ -91,6 +91,19 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   .reject_unsupported_design_fields(design)
   input_data <- data
   input_row_ids <- seq_len(nrow(input_data))
+  # Skip logic (gated()): rows not asked a gated construct's items are skipped
+  # by design. Their answers, if any, are ignored, so neither the encoder nor
+  # the missing-data rules below see them.
+  eligibility <- .gate_eligibility(model, data)
+  for (nm in names(eligibility)) {
+    indicators <- model$constructs[[nm]]$indicators
+    answered <- rowSums(!is.na(data[, indicators, drop = FALSE])) > 0L
+    stray <- eligibility[[nm]] %in% FALSE & answered
+    if (any(stray))
+      warning(sprintf(paste0("%d row(s) answered '%s' although its gate is FALSE; their answers are ignored ",
+        "and the rows are counted as skipped (see sample_accounting())."), sum(stray), nm), call. = FALSE)
+    data[!(eligibility[[nm]] %in% TRUE), indicators] <- NA
+  }
   input_cluster_ids <- .resolve_cluster_ids(cluster, input_data)
   all_cluster_ids <- input_cluster_ids
   .preflight_stop(check_model(model), "Model preflight failed")
@@ -111,13 +124,18 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   }
   needed <- unlist(lapply(model$constructs, `[[`, "indicators"), use.names = FALSE)
   if (!all(needed %in% names(data))) stop("data is missing declared indicators.", call. = FALSE)
-  missing_rows <- !stats::complete.cases(data[, needed, drop = FALSE])
+  # A gated construct's items count as missing only on rows that were asked them.
+  missing_rows <- Reduce(`|`, lapply(names(model$constructs), function(nm) {
+    incomplete <- !stats::complete.cases(data[, model$constructs[[nm]]$indicators, drop = FALSE])
+    if (is.null(eligibility[[nm]])) incomplete else incomplete & eligibility[[nm]] %in% TRUE
+  }))
   if (missing_policy == "error" && any(missing_rows))
     stop(sprintf("missing_policy = \"error\" found %d row(s) with missing declared indicators; use `sample_accounting()` to inspect coverage or choose `partial`/`listwise`.",
       sum(missing_rows)), call. = FALSE)
   if (missing_policy == "listwise" && any(missing_rows)) {
     keep <- !missing_rows
     data <- data[keep, , drop = FALSE]
+    eligibility <- lapply(eligibility, function(x) x[keep])
     input_row_ids <- which(keep)
     if (!is.null(input_cluster_ids)) input_cluster_ids <- input_cluster_ids[input_row_ids]
     if (!nrow(data)) stop("missing_policy = \"listwise\" removed every row; no observations remain.", call. = FALSE)
@@ -204,7 +222,8 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     full[[nm]] <- .fit_encoder(data[, spec$indicators, drop = FALSE], spec, iterations,
       tolerance = tolerance, nodes = quadrature)
     full_score <- .predict_encoder(full[[nm]], data[, spec$indicators, drop = FALSE])
-    stability[nm] <- abs(stats::cor(locked[, nm], full_score, use = "complete.obs"))
+    asked <- if (is.null(eligibility[[nm]])) rep(TRUE, n) else eligibility[[nm]] %in% TRUE
+    stability[nm] <- abs(stats::cor(locked[asked, nm], full_score[asked], use = "complete.obs"))
   }
   # Higher-order blocks: one joint encoder per training fold scores the held-out
   # fold for every component and the higher-order state (spec D2: component
@@ -290,6 +309,12 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
         max(8L, as.integer(iterations) * 2L), paste(unconverged, collapse = ", ")),
       call = NULL)))
   }
+  # A gated construct does not exist on rows that were not asked it: no score,
+  # and its centering, scaling, and reliability below use the asked rows only.
+  for (nm in names(eligibility)) {
+    skipped <- !(eligibility[[nm]] %in% TRUE)
+    locked[skipped, nm] <- NA_real_; oof_variance[skipped, nm] <- NA_real_
+  }
   # Marginal EAP reliability on the raw latent scale: signal variance over signal
   # plus mean posterior (measurement) variance. This is the disattenuation factor
   # used by the errors-in-variables structural correction.
@@ -333,9 +358,11 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   bags <- NULL
   if (draws > 0L) {
     bags <- .plausible_values(oof_posterior, posterior_nodes, locked, centers, scales_raw, draws, seed)
+    for (nm in names(eligibility)) bags[!(eligibility[[nm]] %in% TRUE), nm, ] <- NA_real_
   }
   sample_ledger <- .measurement_sample_ledger(model, input_data, input_row_ids,
-    as.data.frame(locked), missing_policy, cluster_ids = all_cluster_ids)
+    as.data.frame(locked), missing_policy, cluster_ids = all_cluster_ids,
+    eligibility = .gate_eligibility(model, input_data))
   cluster_column <- if (length(cluster) == 1L && is.character(cluster) &&
       cluster %in% names(input_data)) cluster else NULL
   if (!retain_data) {
@@ -376,6 +403,10 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     higher_order_encoders = if (length(block_encoders)) block_encoders else NULL,
     higher_order_diagnostics = higher_order_diagnostics,
     higher_order_local_fit = higher_order_local_fit,
+    # Skip logic: per gated construct, TRUE where the row was asked its items,
+    # FALSE where it was skipped by design, NA where the gate is unknown
+    # (aligned with locked_scores; empty when nothing is gated).
+    eligibility = eligibility,
     # The standardization applied to the out-of-fold scores, retained so that
     # score_states() can put new records on the same scale as locked_scores.
     score_center = centers, score_scale = scales_raw,
@@ -566,7 +597,24 @@ score_states <- function(fit, new_data) {
     return(ans)
   }
   for (nm in names(ans)) ans[[nm]] <- (ans[[nm]] - fit$score_center[[nm]]) / fit$score_scale[[nm]]
-  ans
+  .mask_skipped_scores(fit$model, new_data, ans)
+}
+
+# Skip logic for new records: a gated construct gets no score on a row that was
+# not asked it. When the gate's columns are not among the scoring columns, a
+# row with none of the construct's items observed is treated as not asked.
+.mask_skipped_scores <- function(model, new_data, scores) {
+  for (nm in names(model$constructs)) {
+    gate <- model$constructs[[nm]]$gate
+    if (is.null(gate)) next
+    asked <- if (all(all.vars(gate) %in% names(new_data))) {
+      .evaluate_gate(nm, gate, new_data) %in% TRUE
+    } else {
+      rowSums(!is.na(new_data[, model$constructs[[nm]]$indicators, drop = FALSE])) > 0L
+    }
+    scores[[nm]][!asked] <- NA_real_
+  }
+  scores
 }
 
 #' Create a construct evidence card

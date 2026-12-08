@@ -41,6 +41,7 @@ model <- specify_measurement(
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},
 \code{\link[=cssem_model]{cssem_model()}},
+\code{\link[=gated]{gated()}},
 \code{\link[=manifest]{manifest()}},
 \code{\link[=mixed_items]{mixed_items()}},
 \code{\link[=ordinal]{ordinal()}},
