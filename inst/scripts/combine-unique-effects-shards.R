@@ -5,10 +5,12 @@
 # Release gate (spec "Validation plan"; thresholds are PROVISIONAL until the
 # owner confirms them). For the cssem engine:
 #   null cells (no unit carries an effect): per-unit type I error at .05 and
-#     the omnibus rejection rate in [GATE_TYPE1_LOW, GATE_TYPE1_HIGH] (.025, .075)
+#     the omnibus rejection rate within GATE_TYPE1_K (2) Monte Carlo standard
+#     errors of GATE_TYPE1_NOMINAL (.05) for the number of replications, about
+#     .019-.081 at 200 (owner decision 2026-12-08, as for coverage)
 #   component cells: latent interval coverage of the carrier (delta > 0) or of
 #     every unit (delta = 0) within GATE_COVER_K (2) Monte Carlo standard
-#     errors of GATE_COVER_NOMINAL (.95), for the number of intervals
+#     errors of GATE_COVER_NOMINAL (.95), for the number of replications
 #     (owner decision 2026-12-07)
 # Stress scenarios are gated the same way and reported with `stress`, so a
 # failing one can be listed as outside the envelope.
@@ -19,8 +21,10 @@
 indir  <- Sys.getenv("SIM_INDIR", "sim-artifacts")
 outdir <- Sys.getenv("SIM_OUTDIR", "sim-combined")
 num_env <- function(key, default) as.numeric(Sys.getenv(key, default))
-gate <- list(type1_low = num_env("GATE_TYPE1_LOW", ".025"), type1_high = num_env("GATE_TYPE1_HIGH", ".075"),
+gate <- list(type1_nominal = num_env("GATE_TYPE1_NOMINAL", ".05"), type1_k = num_env("GATE_TYPE1_K", "2"),
   cover_nominal = num_env("GATE_COVER_NOMINAL", ".95"), cover_k = num_env("GATE_COVER_K", "2"))
+type1_band <- function(m) gate$type1_nominal + c(-1, 1) * gate$type1_k *
+  sqrt(gate$type1_nominal * (1 - gate$type1_nominal) / m)
 cover_band <- function(m) gate$cover_nominal + c(-1, 1) * gate$cover_k *
   sqrt(gate$cover_nominal * (1 - gate$cover_nominal) / m)
 dir.create(outdir, showWarnings = FALSE, recursive = TRUE)
@@ -70,7 +74,8 @@ summary <- do.call(rbind, lapply(cells, function(d) {
   data.frame(scenario = d$scenario[[1L]], family = d$family[[1L]], engine = d$engine[[1L]], role = d$role[[1L]],
     n = d$n[[1L]], delta = d$delta[[1L]], beta_true = d$beta_true[[1L]], psi = d$psi[[1L]],
     loading_pattern = d$loading_pattern[[1L]], stress = d$stress[[1L]],
-    rows = nrow(d), estimates = sum(ok),
+    rows = nrow(d), estimates = sum(ok), tests = length(p),
+    replications = length(unique(d$replication[ok])),
     mean_target = if (any(is.finite(d$target))) mean(d$target, na.rm = TRUE) else NA_real_,
     mean_estimate = if (length(est)) mean(est) else NA_real_, empirical_sd = if (length(est) > 1L) stats::sd(est) else NA_real_,
     mean_se = if (length(se)) mean(se) else NA_real_,
@@ -110,10 +115,16 @@ gate_rows <- do.call(rbind, lapply(split(cssem, cssem$scenario), function(d) {
   omnibus <- d$rejection_05[d$role == "omnibus"]
   coverage_role <- if (null_cell) "null" else "carrier"
   coverage <- if (d$family[[1L]] == "component") d$coverage[d$role == coverage_role] else NA_real_
-  band <- if (d$family[[1L]] == "component") cover_band(d$intervals[d$role == coverage_role][1L]) else c(NA_real_, NA_real_)
+  band <- if (d$family[[1L]] == "component") cover_band(d$replications[d$role == coverage_role][1L]) else c(NA_real_, NA_real_)
   checks <- c(
-    if (null_cell) c(type1 = in_band(type1, gate$type1_low, gate$type1_high),
-      omnibus = in_band(omnibus, gate$type1_low, gate$type1_high)),
+    if (null_cell) {
+      # Units of one replication are correlated, so the Monte Carlo error
+      # of a pooled rate is set by the replications, not the pooled tests.
+      unit_band <- type1_band(d$replications[d$role == "null"][1L])
+      omnibus_band <- type1_band(d$replications[d$role == "omnibus"][1L])
+      c(type1 = in_band(type1, unit_band[[1L]], unit_band[[2L]]),
+        omnibus = in_band(omnibus, omnibus_band[[1L]], omnibus_band[[2L]]))
+    },
     if (d$family[[1L]] == "component") c(coverage = in_band(coverage, band[[1L]], band[[2L]])))
   data.frame(scenario = d$scenario[[1L]], family = d$family[[1L]], stress = d$stress[[1L]], n = d$n[[1L]],
     delta = d$delta[[1L]], beta_true = d$beta_true[[1L]], null_cell = null_cell,
