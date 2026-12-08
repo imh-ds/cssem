@@ -249,6 +249,42 @@ gated <- function(items, given) {
   stats::setNames(lapply(gated_names, function(nm) .evaluate_gate(nm, model$constructs[[nm]]$gate, data)), gated_names)
 }
 
+.gated_names <- function(model) {
+  names(model$constructs)[vapply(model$constructs, function(x) !is.null(x$gate), logical(1))]
+}
+
+# Population label of a structural equation: "all", or the gate conditions of
+# its gated constructs joined with " & ".
+.equation_population <- function(model, constructs) {
+  gated <- intersect(constructs, .gated_names(model))
+  if (!length(gated)) return("all")
+  paste(unique(vapply(gated, function(nm)
+    paste(deparse(model$constructs[[nm]]$gate[[2L]], width.cutoff = 500L), collapse = " "), character(1))), collapse = " & ")
+}
+
+# D3: within an equation restricted to a gate's population, a predictor built
+# from the gate's own column has no (or restricted) variance.
+.stop_gate_predictors <- function(model, structure) {
+  gated <- .gated_names(model)
+  if (!length(gated)) return(invisible(NULL))
+  for (outcome in names(structure$effects)) {
+    predictors <- unique(unlist(lapply(names(structure$effects[[outcome]]), .predictor_constructs), use.names = FALSE))
+    for (nm in intersect(unique(c(outcome, predictors)), gated)) {
+      gate_columns <- all.vars(model$constructs[[nm]]$gate)
+      for (predictor in setdiff(predictors, nm)) {
+        used <- intersect(model$constructs[[predictor]]$indicators, gate_columns)
+        if (length(used))
+          stop(sprintf(paste0("'%s' predicts '%s' in an equation restricted to the gate of '%s' (%s), ",
+            "but '%s' is built from the gate column %s. Within that population it has no or restricted variance; ",
+            "remove it from this equation."), predictor, outcome, nm,
+            paste(deparse(model$constructs[[nm]]$gate[[2L]], width.cutoff = 500L), collapse = " "),
+            predictor, paste(sprintf("'%s'", used), collapse = ", ")), call. = FALSE)
+      }
+    }
+  }
+  invisible(NULL)
+}
+
 .evaluate_gate <- function(name, gate, data) {
   absent <- setdiff(all.vars(gate), names(data))
   if (length(absent))

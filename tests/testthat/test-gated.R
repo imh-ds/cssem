@@ -124,3 +124,53 @@ test_that("check_data() does not report skipped rows as nonresponse and flags a 
   expect_error(fit_states(specify_measurement(A = ordinal("a1", "a2", "a3"),
     D = gated(ordinal("d1", "d2", "d3"), given = ~ used == 1), folds = 2L), bad), "not in the data")
 })
+
+# Phase 2: per-equation structural samples.
+
+gate_association <- local(associate(gate_fit$fit, specify_structure(Use ~ A, D ~ A), structural_repeats = 2L))
+
+test_that("each equation uses the rows on which its constructs were asked", {
+  association <- gate_association; asked <- gate_fit$data$used == 1L
+  expect_equal(nrow(association$scores), nrow(gate_fit$data))
+  expect_true(all(association$equation_rows$Use))
+  expect_identical(unname(association$equation_rows$D), asked)
+  expect_length(association$predictions$Use$observed, nrow(gate_fit$data))
+  expect_length(association$predictions$D$observed, sum(asked))
+  effects <- association$effects
+  expect_identical(effects$population[effects$outcome == "Use"], "all")
+  expect_identical(effects$population[effects$outcome == "D"], "used == 1")
+  expect_equal(effects$n_used[effects$outcome == "D"], sum(asked))
+  corrected <- association$corrected_effects
+  expect_identical(corrected$population[corrected$outcome == "D"], "used == 1")
+  expect_identical(unname(association$equation_population), c("all", "used == 1"))
+})
+
+test_that("an equation's sample accounting counts skipped rows apart", {
+  asked <- gate_fit$data$used == 1L
+  summary <- sample_accounting(gate_association)$summary
+  structural <- summary[summary$stage == "structural", , drop = FALSE]
+  expect_equal(structural$n_effective[structural$target == "Use"], nrow(gate_fit$data))
+  expect_equal(structural$n_effective[structural$target == "D"], sum(asked))
+  expect_equal(structural$n_skipped[structural$target == "D"], sum(!asked))
+  rows <- sample_accounting(gate_association)$rows
+  d_rows <- rows[rows$stage == "structural" & rows$target == "D", , drop = FALSE]
+  expect_true(all(d_rows$reason[!asked] == "skipped_by_design"))
+})
+
+test_that("the gated equation re-estimates reliability on its own rows", {
+  fit <- gate_fit$fit; asked <- gate_fit$data$used == 1L
+  association <- associate(fit, specify_structure(D ~ A), structural_repeats = 1L, eiv_bootstrap = 5L,
+    shadow_scope = "unrestricted")
+  signal <- stats::var(fit$locked_scores$A[asked])
+  error <- mean(fit$score_posterior_sd$A[asked]^2)
+  corrected <- association$corrected_effects
+  expect_equal(corrected$predictor_reliability, signal / (signal + error), tolerance = 1e-8)
+  expect_gt(abs(corrected$predictor_reliability - fit$reliability[["A"]]), .005)
+  expect_equal(corrected$eiv_n, sum(asked))
+})
+
+test_that("the gate's own column cannot predict inside its gated equation (D3)", {
+  expect_error(associate(gate_fit$fit, specify_structure(D ~ A + Use)), "built from the gate column 'used'")
+  expect_error(associate(gate_fit$fit, specify_structure(Use ~ A, D ~ A),
+    constraints = cssem_constraint(fixed = c("D~A" = 0))), "Constraints are not supported with gated")
+})

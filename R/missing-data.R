@@ -188,7 +188,8 @@
     status <- ifelse(!available, "excluded", ifelse(complete, "included", "excluded"))
     # associate() applies one complete-case rule across every declared
     # construct, so a row can be excluded here although this outcome's own
-    # constructs are observed.
+    # constructs are observed. A gated construct that was not asked is the
+    # exception: it removes the row only from the equations that use it.
     reason <- ifelse(skipped, "skipped_by_design", ifelse(gate_unknown, "gate_unknown",
       ifelse(!available & prior_only, "prior_only_measurement",
       ifelse(!available & excluded_measurement, "measurement_excluded",

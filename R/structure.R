@@ -1105,8 +1105,12 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   score_row_ids <- if (!is.null(fit$row_ids)) as.integer(fit$row_ids) else seq_len(nrow(scores))
   measurement_status <- .measurement_status(fit, score_row_ids, declared)
   observed_status <- measurement_status == "complete" | measurement_status == "partial"
-  score_complete <- apply(as.matrix(scores[, declared, drop = FALSE]), 1L, function(x) all(is.finite(x))) &
-    apply(observed_status, 1L, all)
+  # A gated construct that was not asked (skipped by design, or gate unknown)
+  # does not remove the row globally: only the equations that use that
+  # construct drop it, below. Without gates this is the old listwise rule.
+  gated_out <- measurement_status == "skipped" | measurement_status == "gate_unknown"
+  score_ok <- is.finite(as.matrix(scores[, declared, drop = FALSE])) & observed_status
+  score_complete <- apply(score_ok | gated_out, 1L, all)
   if (missing_policy == "error" && any(!score_complete))
     stop(sprintf("missing_policy = \"error\" found %d row(s) with missing or prior-only locked scores; use `sample_accounting()` to inspect coverage or choose `complete`.",
       sum(!score_complete)), call. = FALSE)
@@ -1116,7 +1120,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   }
   if (nrow(scores) < 2L) stop("Missing-score handling left fewer than two rows for structural fitting.", call. = FALSE)
   for (outcome in categorical_outcomes)
-    .validate_structural_response(scores, outcome, response_families[[outcome]])
+    .validate_structural_response(scores[is.finite(scores[[outcome]]), , drop = FALSE], outcome, response_families[[outcome]])
+  .stop_gate_predictors(fit$model, structure)
   # Per-construct reliability used by the errors-in-variables correction: the
   # posterior reliability carried on the fit, overridden construct by construct
   # by any user-supplied values. NA where unavailable so the corrected estimate is
@@ -1143,7 +1148,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   # re-estimate reliability on each resample, so its interval reflects
   # reliability-estimation uncertainty. This matters most at low reliability,
   # where a fixed reliability produces over-narrow intervals.
-  respondent_weights <- NULL; posterior_var <- NULL
+  respondent_weights <- NULL; posterior_var <- NULL; modeled <- character()
   if (!is.null(fit$score_posterior_sd)) {
     sd <- as.data.frame(fit$score_posterior_sd)
     if (nrow(sd) == length(score_complete) && length(score_complete) != nrow(scores))
@@ -1183,8 +1188,42 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   if (!is.null(fold_groups) && length(fold_groups) != nrow(scores)) fold_groups <- NULL
   fold_sets <- .structural_fold_sets(folds, structural_repeats, seed, groups = fold_groups)
   candidates <- list(); effects <- list(); predictions <- list(); gaps <- list(); models <- list(); contributions <- list(); corrected <- list()
+  # Each equation uses the rows on which all of its constructs were asked
+  # (gated constructs). Equations without gated constructs use every retained
+  # row, exactly as before.
+  global <- list(scores = scores, folds = folds, fold_sets = fold_sets, posterior_var = posterior_var,
+    respondent_weights = respondent_weights, reliability = reliability_vec)
+  equation_rows <- list(); equation_population <- list()
+  if (!is.null(constraints) && isTRUE(constraints$active) && length(.gated_names(fit$model)))
+    stop("Constraints are not supported with gated() constructs: their equations use different respondents.", call. = FALSE)
   for (outcome in names(structure$effects)) {
     policies <- structure$effects[[outcome]]; predictors <- names(policies)
+    equation_constructs <- unique(c(outcome, unlist(lapply(predictors, .predictor_constructs), use.names = FALSE)))
+    rows <- apply(is.finite(as.matrix(global$scores[, equation_constructs, drop = FALSE])), 1L, all)
+    equation_rows[[outcome]] <- rows
+    equation_population[[outcome]] <- .equation_population(fit$model, equation_constructs)
+    if (all(rows)) {
+      scores <- global$scores; folds <- global$folds; fold_sets <- global$fold_sets
+      posterior_var <- global$posterior_var; respondent_weights <- global$respondent_weights
+      reliability_vec <- global$reliability
+    } else {
+      if (sum(rows) < 2L || length(unique(global$folds[rows])) < 2L)
+        stop(sprintf("The equation for '%s' (population: %s) has %d eligible row(s), too few for at least two validation folds.",
+          outcome, equation_population[[outcome]], sum(rows)), call. = FALSE)
+      scores <- global$scores[rows, , drop = FALSE]; folds <- global$folds[rows]
+      fold_sets <- lapply(global$fold_sets, function(x) x[rows])
+      posterior_var <- if (is.null(global$posterior_var)) NULL else global$posterior_var[rows, , drop = FALSE]
+      respondent_weights <- if (is.null(global$respondent_weights)) NULL else global$respondent_weights[rows]
+      reliability_vec <- global$reliability
+      if (!is.null(posterior_var)) for (nm in intersect(setdiff(modeled, overridden), equation_constructs)) {
+        variance <- posterior_var[[nm]]
+        if (!any(is.finite(variance))) next
+        signal <- stats::var(scores[[nm]], na.rm = TRUE)
+        error <- mean(variance, na.rm = TRUE)
+        if (is.finite(signal) && is.finite(error) && signal > 0)
+          reliability_vec[[nm]] <- signal / (signal + error)
+      }
+    }
     family <- .structural_family(response_families[[outcome]])
     categorical <- family$family != "gaussian"
     if (!is.null(fixed_shapes)) {
@@ -1281,6 +1320,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       # A higher-order outcome's own components (or a component's own
       # higher-order state) would predict it by construction.
       shadow_predictors <- setdiff(shadow_predictors, .own_block_partners(fit$model, outcome))
+      # Gated constructs outside this equation are missing on some of its rows.
+      shadow_predictors <- shadow_predictors[vapply(shadow_predictors, function(p) all(is.finite(scores[[p]])), logical(1))]
       shadow_prediction <- if (categorical) rep(NA_real_, nrow(scores)) else
         .shadow_predictions(scores, outcome, shadow_predictors, folds)
       shadow_metrics <- if (categorical) c(r_squared = NA_real_) else
@@ -1297,9 +1338,16 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       row <- candidates[[outcome]][candidates[[outcome]]$predictor == predictor & candidates[[outcome]]$selected, , drop = FALSE]
       if (nrow(row) && row$shape[[1L]] != "linear") row$selection_frequency[[1L]] else 1
     }, numeric(1))
+    effect_data$population <- rep(equation_population[[outcome]], nrow(effect_data))
+    effect_data$n_used <- rep(nrow(scores), nrow(effect_data))
+    if (!is.null(corrected[[outcome]]) && nrow(corrected[[outcome]])) {
+      corrected[[outcome]]$population <- equation_population[[outcome]]
+      corrected[[outcome]]$n_used <- nrow(scores)
+    }
     effects[[outcome]] <- effect_data; predictions[[outcome]] <- as.data.frame(c(list(observed = scores[[outcome]], theory = selected$prediction), shadow_predictions))
     gaps[[outcome]] <- do.call(rbind, shadow_rows); models[[outcome]] <- full_model
   }
+  scores <- global$scores; folds <- global$folds; reliability_vec <- global$reliability
   constraint_diagnostics <- list(active = FALSE)
   if (!is.null(constraints) && isTRUE(constraints$active)) {
     applied <- .constraint_apply(models, scores, constraints)
@@ -1307,6 +1355,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     for (outcome in names(models)) {
       full_model <- models[[outcome]]
       effect_data <- .effect_rows(full_model, scores, outcome)
+      effect_data$population <- rep(equation_population[[outcome]], nrow(effect_data))
+      effect_data$n_used <- rep(nrow(scores), nrow(effect_data))
       effect_data$selection_stability <- vapply(effect_data$predictor, function(predictor) {
         row <- candidates[[outcome]][candidates[[outcome]]$predictor == predictor & candidates[[outcome]]$selected, , drop = FALSE]
         if (nrow(row) && row$shape[[1L]] != "linear") row$selection_frequency[[1L]] else 1
@@ -1365,6 +1415,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     corrected_effects = corrected_table, numerical_diagnostics = .structural_numerical_diagnostics(corrected_table),
     reliability = reliability_vec, eiv_bootstrap = eiv_bootstrap,
     respondent_weighting = respondent_weighting, level = level, scores = scores,
+    equation_rows = equation_rows, equation_population = unlist(equation_population),
     constraints = constraints, constraint_diagnostics = constraint_diagnostics,
     # Retain the resolved declaration and controls so update.cssem_association()
     # can rebuild the association through the public associate() contract.
