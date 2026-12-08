@@ -71,7 +71,7 @@ test_that("unique_effects() detects an item-specific effect and reports every it
   expect_identical(items$unit, paste0("x", 1:4))
   omnibus <- out[out$construct == "X" & out$unit == "(omnibus)", , drop = FALSE]
   expect_equal(nrow(omnibus), 1L)
-  expect_identical(omnibus$inference, "hc3_wald_chisq_df3")
+  expect_identical(omnibus$inference, "hc3_wald_df3_wild_bootstrap_399")
   expect_lt(omnibus$p_value, .01)
   expect_gt(omnibus$delta_r2_heldout, 0)
   expect_true(all(items$status == "available"))
@@ -129,7 +129,7 @@ test_that("component-level unique effects find the component with a specific eff
   all_rows <- unique_effects(ue_ho_association)
   expect_identical(all_rows$unit[[1L]], "(omnibus)")
   expect_lt(all_rows$p_value[[1L]], .01)
-  expect_identical(all_rows$inference[[1L]], "hc3_wald_chisq_df2")
+  expect_identical(all_rows$inference[[1L]], "hc3_wald_df2_wild_bootstrap_399")
   out <- all_rows[-1L, , drop = FALSE]
   expect_identical(out$level, rep("component", 3L))
   expect_identical(out$unit, c("A", "B", "C"))
