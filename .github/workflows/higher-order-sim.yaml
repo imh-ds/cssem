@@ -81,6 +81,7 @@ jobs:
         env:
           SIM_INDIR: sim-artifacts
           SIM_OUTDIR: sim-combined
+          SIM_NSHARDS: ${{ env.NSHARDS }}
         run: Rscript inst/scripts/combine-higher-order-shards.R
       - uses: actions/upload-artifact@v4
         with:

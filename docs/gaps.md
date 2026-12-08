@@ -1125,8 +1125,13 @@ underestimated in mixed blocks, the higher-order reliability was overstated
 for weak blocks at small n, and the local fit diagnostic raised false flags at
 n = 200 and could not be tested for detection (its misspecifications misfit by
 at most .055). The estimator, reliability, diagnostic, and harness (a
-two-factor detection scenario) were revised in response; G16a stays open until
-a second run passes. Formative or composite constructs, cross-loadings,
+two-factor detection scenario) were revised in response, and the corrected
+interval became BCa-shaped with at least t * SE width. The third run
+(48018920351) passed 45 of 54 cells: the structural effect is unbiased at every
+n and a second factor is flagged in 99-100% of replications. G16a is closed
+with documented small-sample limits (n = 200 with weak or mixed loadings:
+coverage .905-.925, a .9 loading about .06 low; conservative intervals at
+n = 500 with strong loadings and a nonzero effect). Formative or composite constructs, cross-loadings,
 correlated item errors, multiple nonlinear terms, and feedback models remain
 open. Design: decisions 006 and 007 in Relay (task CSEM-28).
 
@@ -1144,7 +1149,13 @@ state that unit rows are not jointly identified. Results feed
 `.github/workflows/unique-effects-sim.yaml`) covers item and familywise type I
 error, power, omnibus calibration, sibling artifacts, the multidimensionality
 flag, component coverage, and naive sum-score, two-stage, and lavaan
-comparators. It has not been run, and its gate thresholds are provisional.
+comparators. The first run (200 replications per cell) kept unit-level type I
+error in range in every null item cell; its omnibus row, then referred to
+chi-square, rejected .066 at n = 300, so the omnibus p-value is now a
+restricted wild bootstrap (.055 over 3,200 null tests at n = 300 in a
+diagnostic run). The second run (48018925760), with the fixed higher-order
+estimator, passed all 41 gated cells against gates of plus or minus two Monte
+Carlo standard errors.
 Design: Relay task CSEM-29.
 
 ## Features that should not be copied mechanically

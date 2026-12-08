@@ -80,6 +80,7 @@ jobs:
         env:
           SIM_INDIR: sim-artifacts
           SIM_OUTDIR: sim-combined
+          SIM_NSHARDS: ${{ env.NSHARDS }}
         run: Rscript inst/scripts/combine-unique-effects-shards.R
       - uses: actions/upload-artifact@v4
         with:

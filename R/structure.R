@@ -834,6 +834,84 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   estimates
 }
 
+# Jackknife of the corrected coefficients for the BCa acceleration: leave one
+# row out, or, above `blocks` rows, one of `blocks` random blocks (a delete-d
+# jackknife), which bounds the cost at large n.
+.eiv_jackknife <- function(scores, outcome, predictors, reliability, seed,
+                           weights = NULL, posterior_var = NULL, blocks = 200L) {
+  n <- nrow(scores)
+  if (n < 3L) return(NULL)
+  group <- if (n <= blocks) seq_len(n) else {
+    set.seed(seed + 4243L); sample(rep(seq_len(blocks), length.out = n))
+  }
+  ids <- sort(unique(group))
+  out <- matrix(NA_real_, length(ids), length(predictors), dimnames = list(NULL, predictors))
+  for (g in seq_along(ids)) {
+    keep <- group != ids[[g]]
+    out[g, ] <- .eiv_coefficients(scores[keep, , drop = FALSE], outcome, predictors, reliability,
+      weights = if (is.null(weights)) NULL else weights[keep],
+      posterior_var = if (is.null(posterior_var)) NULL else posterior_var[keep, , drop = FALSE])$corrected
+  }
+  out
+}
+
+# Bootstrap interval for a corrected coefficient, and the two-sided p-value for
+# H0: coefficient = 0 that inverts it. The shape is BCa (bias-corrected and
+# accelerated), which keeps the asymmetry of corrected effects at low
+# reliability. Its width is at least t(df) times the bootstrap standard error:
+# percentile-type intervals from pairs bootstraps were too narrow at small n
+# (coverage about .93 at n = 200 and .94 at n = 500 for corrected slopes,
+# percentile and BCa alike, against .946 for the SE-t interval), so the BCa
+# interval is stretched about the estimate, keeping its two arms' ratio, until
+# its mean half-width reaches t * SE. It is never narrowed. With no usable
+# jackknife the acceleration is zero; with every draw on one side of the
+# estimate the shape falls back to the percentile interval.
+.bca_interval <- function(draws, estimate, jack, level, df = Inf) {
+  draws <- draws[is.finite(draws)]
+  na <- list(ci = c(NA_real_, NA_real_), p = NA_real_)
+  if (!length(draws) || !is.finite(estimate)) return(na)
+  B <- length(draws)
+  z0 <- stats::qnorm((sum(draws < estimate) + .5 * sum(draws == estimate)) / B)
+  jack <- jack[is.finite(jack)]
+  a <- 0
+  if (length(jack) > 2L) {
+    d <- mean(jack) - jack
+    denom <- 6 * sum(d^2)^1.5
+    if (is.finite(denom) && denom > 0) a <- sum(d^3) / denom
+  }
+  se <- if (B > 1L) stats::sd(draws) else NA_real_
+  interval <- function(lvl) {
+    probs <- c((1 - lvl) / 2, (1 + lvl) / 2)
+    if (is.finite(z0)) {
+      z <- stats::qnorm(probs)
+      adjusted <- stats::pnorm(z0 + (z0 + z) / (1 - a * (z0 + z)))
+      adjusted[!is.finite(adjusted)] <- probs[!is.finite(adjusted)]
+      probs <- adjusted
+    }
+    ci <- stats::quantile(draws, probs, names = FALSE)
+    target <- stats::qt((1 + lvl) / 2, df) * se
+    arms <- c(estimate - ci[[1L]], ci[[2L]] - estimate)
+    if (is.finite(target) && all(arms > 0)) {
+      stretch <- max(1, target / mean(arms))
+      ci <- c(estimate - arms[[1L]] * stretch, estimate + arms[[2L]] * stretch)
+    }
+    ci
+  }
+  ci <- interval(level)
+  # p: the level at which the endpoint nearest zero reaches zero. The interval
+  # widens monotonically with the level, so solve for it.
+  floor_p <- 2 / (B + 1)
+  side <- if (estimate >= 0) 1L else 2L
+  reach <- function(alpha) { e <- interval(1 - alpha)[[side]]; if (side == 1L) e else -e }
+  hi <- reach(floor_p)
+  p <- if (!is.finite(hi)) NA_real_ else if (hi > 0) floor_p else {
+    lo <- reach(1 - 1e-6)
+    if (!is.finite(lo) || lo <= 0) 1 else
+      stats::uniroot(reach, c(floor_p, 1 - 1e-6), tol = 1e-6)$root
+  }
+  list(ci = ci, p = p)
+}
+
 # Two-sided percentile-bootstrap p-value for H0: coefficient = 0. It inverts the
 # percentile interval: twice the smaller share of draws on either side of zero,
 # counting the point estimate as one extra draw so that p is never zero (its
@@ -878,13 +956,17 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   fit <- .eiv_coefficients(scores, outcome, predictors, reliability, weights, posterior_var)
   boot <- if (any(applicable)) .eiv_bootstrap(scores, outcome, predictors, reliability, replicates, seed,
     weights, posterior_var, level) else NULL
+  jack <- if (!is.null(boot)) .eiv_jackknife(scores, outcome, predictors, reliability, seed,
+    weights, posterior_var) else NULL
   diagnostic <- fit$diagnostics
   outcome_reliability <- if (outcome %in% names(reliability) && is.finite(reliability[[outcome]]) &&
     reliability[[outcome]] > 0) unname(reliability[[outcome]]) else NA_real_
   do.call(rbind, lapply(predictors, function(p) {
     draws <- if (!is.null(boot) && applicable[[p]]) boot[is.finite(boot[, p]), p] else numeric()
-    ci <- if (length(draws))
-      stats::quantile(draws, c((1 - level) / 2, (1 + level) / 2), names = FALSE) else c(NA_real_, NA_real_)
+    bca <- .bca_interval(draws, if (applicable[[p]]) unname(fit$corrected[[p]]) else NA_real_,
+      if (is.null(jack)) numeric() else jack[, p], level,
+      df = if (is.finite(diagnostic$n)) max(1, diagnostic$n - length(predictors) - 1L) else Inf)
+    ci <- bca$ci
     predictor_reliability <- if (.is_interaction(p)) prod(reliability[.interaction_terms(p)]) else unname(reliability[[p]])
     scale_latent <- if (.is_interaction(p) || !is.finite(predictor_reliability) || !is.finite(outcome_reliability))
       NA_real_ else sqrt(predictor_reliability / outcome_reliability)
@@ -897,7 +979,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       latent_standardized_ci_low = ci[[1L]] * scale_latent, latent_standardized_ci_high = ci[[2L]] * scale_latent,
       corrected_ci_low = ci[[1L]], corrected_ci_high = ci[[2L]],
       corrected_se = if (length(draws) > 1L) stats::sd(draws) else NA_real_,
-      corrected_p = .bootstrap_percentile_p(draws),
+      corrected_p = bca$p,
       eiv_applicable = applicable[[p]], eiv_stable = applicable[[p]] && isTRUE(fit$stable),
       eiv_n = diagnostic$n, eiv_rank = diagnostic$rank,
       eiv_condition_number = diagnostic$condition_number,
@@ -977,7 +1059,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   sensitivity analysis). Constructs not named keep the posterior (or
 #'   asserted) reliability carried on `fit`; when no reliability is available
 #'   the corrected estimate is omitted rather than reported uncorrected.
-#' @param eiv_bootstrap Number of percentile-bootstrap replicates for the
+#' @param eiv_bootstrap Number of bootstrap replicates for the
 #'   corrected-estimate interval, standard error, and p-value. Zero (the
 #'   default) disables all three. Use a large number (999 or more) when
 #'   reporting p-values. See the section on corrected-path p-values.
@@ -1006,12 +1088,14 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   [cssem_constraint()] for details.
 #' @section Corrected-path p-values:
 #' With `eiv_bootstrap` above zero, `corrected_effects` reports `corrected_se`
-#' (the standard deviation of the bootstrap draws) and `corrected_p`, a
-#' two-sided percentile-bootstrap p-value for a zero corrected coefficient:
-#' twice the smaller share of draws on either side of zero, with one added to
-#' the numerator count and denominator. The smallest attainable value is
-#' `2 / (eiv_bootstrap + 1)`. It uses the same draws as the interval, so the two
-#' agree about zero apart from borderline cases. Because
+#' (the standard deviation of the bootstrap draws) and `corrected_p`, the
+#' two-sided p-value for a zero corrected coefficient that inverts the
+#' interval: the level at which the interval's endpoint reaches zero. The
+#' interval is BCa (bias-corrected and accelerated, with a jackknife
+#' acceleration) stretched about the estimate, keeping its asymmetry, until its
+#' mean half-width is at least t(n - k - 1) times `corrected_se`; percentile
+#' intervals were too narrow at small n. The smallest attainable p-value is
+#' `2 / (eiv_bootstrap + 1)`. Because
 #' `latent_standardized_estimate` is the corrected estimate times a positive
 #' constant, the same p-value applies to it.
 #'

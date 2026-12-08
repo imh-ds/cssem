@@ -1,5 +1,19 @@
 # cssem (development version)
 
+## Corrected-path intervals (2026-12-08)
+
+* `associate()`'s corrected interval is now BCa-shaped (jackknife
+  acceleration) and at least t(n - k - 1) times the bootstrap standard error
+  wide, keeping its asymmetry; `corrected_p` inverts that interval. The
+  percentile interval it replaces covered about .93 at n = 200 and .94 at
+  n = 500 in simulation; the new interval covers .937, .943, and .946 at
+  n = 200, 500, and 1000. Corrected intervals and p-values change slightly
+  for every model.
+* For higher-order constructs, `associate()` now uses the reliability that is
+  corrected for loading-estimation noise (it re-estimated the uncorrected value
+  from posterior variances before), which removed a small-sample
+  underestimate of the structural effect.
+
 ## Unique effects beyond the construct (2026-12-07)
 
 * New `unique_effects()` tests whether an item, or a component of a
@@ -8,7 +22,7 @@
   fold's refitted encoder; components enter as specific-factor posterior means
   and also report the latent effect. Each outcome and construct block starts
   with an `(omnibus)` HC3 Wald row, the identified test that the block adds
-  anything; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
+  anything, with a wild-bootstrap p-value; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
   Delta R^2 and a multidimensionality flag for items. Requires a Gaussian
   outcome with linear main effects (and `retain_data = TRUE` for items);
   ineligible cases return rows with reasons.
@@ -18,8 +32,9 @@
 * New `unique_effects_manifest()` and `validate_unique_effects()` simulate
   item-specific and component-specific effects and score type I error, power,
   the omnibus test, sibling artifacts, the multidimensionality flag, component
-  coverage, and naive, two-stage, and lavaan comparators. The registered
-  simulations have not been run yet.
+  coverage, and naive, two-stage, and lavaan comparators. The second run
+  (GitHub Actions 48018925760, 200 replications per cell) passed all 41 gated
+  cells.
 
 ## Higher-order constructs (2026-12-06)
 

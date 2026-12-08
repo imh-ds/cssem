@@ -161,30 +161,56 @@
 # units plus the construct score has J + 1 terms but only J dimensions of item
 # (or component) information, so the units' effects are jointly identified only
 # up to one constraint: the test uses J - 1 of them (all but the last) and has
-# J - 1 degrees of freedom. HC3 Wald test; held-out increment of the same model.
-.unique_omnibus <- function(y, base_terms, R, folds, groups, repeats, seed) {
+# J - 1 degrees of freedom. HC3 Wald statistic; held-out increment of the same
+# model. The asymptotic chi-square reference over-rejected at n = 300 (about
+# .066 at alpha .05 in the CSEM-29 validation run), so the p-value is a
+# restricted wild bootstrap (Rademacher draws on the null-model residuals),
+# the standard small-sample reference for heteroskedasticity-robust Wald tests.
+.unique_omnibus_draws <- 399L
+
+.hc3_wald <- function(X, y, index) {
+  hc <- .hc3_vcov(X, y)
+  if (is.null(hc)) return(NA_real_)
+  b <- hc$coefficients[index]; V <- hc$vcov[index, index, drop = FALSE]
+  tryCatch(drop(t(b) %*% solve(V, b)), error = function(e) NA_real_)
+}
+
+.unique_omnibus <- function(y, base_terms, R, folds, groups, repeats, seed, draws = .unique_omnibus_draws) {
   R <- R[, -ncol(R), drop = FALSE]
   if (!ncol(R)) return(NULL)
   keep <- is.finite(y) & apply(is.finite(base_terms), 1L, all) & apply(is.finite(R), 1L, all)
   base <- cbind(1, base_terms[keep, , drop = FALSE]); augmented <- cbind(base, R[keep, , drop = FALSE])
   if (sum(keep) < ncol(augmented) + 10L) return(NULL)
-  hc <- .hc3_vcov(augmented, y[keep])
-  if (is.null(hc)) return(NULL)
+  if (is.null(.hc3_vcov(augmented, y[keep]))) return(NULL)
   index <- (ncol(base) + 1L):ncol(augmented)
-  b <- hc$coefficients[index]; V <- hc$vcov[index, index, drop = FALSE]
-  statistic <- tryCatch(drop(t(b) %*% solve(V, b)), error = function(e) NA_real_)
+  statistic <- .hc3_wald(augmented, y[keep], index)
   g <- if (is.null(groups)) NULL else groups[keep]
+  p_boot <- NA_real_
+  if (is.finite(statistic)) {
+    null_fit <- stats::lm.fit(base, y[keep])
+    fitted0 <- y[keep] - null_fit$residuals; e0 <- null_fit$residuals
+    # Draws are shared within a cluster so the reference respects the
+    # clustering the folds already respect.
+    unit <- if (is.null(g)) seq_along(e0) else match(g, unique(g))
+    set.seed(seed + 7919L)
+    sims <- vapply(seq_len(draws), function(d) {
+      v <- sample(c(-1, 1), max(unit), replace = TRUE)[unit]
+      .hc3_wald(augmented, fitted0 + e0 * v, index)
+    }, numeric(1))
+    sims <- sims[is.finite(sims)]
+    if (length(sims)) p_boot <- (1 + sum(sims >= statistic)) / (length(sims) + 1)
+  }
   dr2 <- .heldout_delta_r2(base, augmented, y[keep], .structural_fold_sets(folds[keep], repeats, seed, groups = g))
-  list(statistic = statistic, df = length(index),
-    p = if (is.finite(statistic)) stats::pchisq(statistic, length(index), lower.tail = FALSE) else NA_real_,
-    delta_r2 = dr2, n = sum(keep))
+  list(statistic = statistic, df = length(index), p = p_boot,
+    p_asymptotic = if (is.finite(statistic)) stats::pchisq(statistic, length(index), lower.tail = FALSE) else NA_real_,
+    draws = draws, delta_r2 = dr2, n = sum(keep))
 }
 
 .unique_omnibus_row <- function(outcome, construct, level, o) {
   row <- .unique_unavailable_row(outcome, construct, "(omnibus)", NA_character_, level)
   row$status <- "available"; row$p_value <- o$p; row$p_holm <- o$p
   row$delta_r2_heldout <- o$delta_r2[["mean"]]; row$delta_r2_se <- o$delta_r2[["se"]]
-  row$n_used <- o$n; row$inference <- sprintf("hc3_wald_chisq_df%d", o$df)
+  row$n_used <- o$n; row$inference <- sprintf("hc3_wald_df%d_wild_bootstrap_%d", o$df, o$draws)
   row
 }
 
@@ -376,7 +402,10 @@
 #' of the identification, not effects of their own. The first row of each
 #' block, unit `"(omnibus)"`, is the identified question: an HC3 Wald test
 #' that the block adds anything beyond the construct (degrees of freedom one
-#' fewer than the units), with its held-out increment. Read the per-unit rows
+#' fewer than the units), with its held-out increment. Its p-value comes from
+#' a restricted wild bootstrap (399 Rademacher draws on the residuals of the
+#' model without the block, shared within clusters); the chi-square reference
+#' rejected too often at n = 300. Read the per-unit rows
 #' as locating the effect under the assumption that one unit carries it.
 #'
 #' Results are associational.
@@ -559,7 +588,7 @@ parameter_table.cssem_unique_effects <- function(x, ...) {
     .cssem_effect_row(component, estimate, basis, row$n_used[[1L]], ci_low = if (omnibus) NA_real_ else ci[[1L]],
       ci_high = if (omnibus) NA_real_ else ci[[2L]], path = path, outcome = row$outcome[[1L]],
       predictor = row$construct[[1L]], naive_estimate = if (omnibus) NA_real_ else row$coefficient[[1L]],
-      reason = reason, units = if (omnibus) "chi-square test" else .unique_units_label(row$level[[1L]]),
+      reason = reason, units = if (omnibus) "Wald test (wild bootstrap)" else .unique_units_label(row$level[[1L]]),
       se = if (component_level || omnibus) NA_real_ else row$se[[1L]],
       uncertainty_method = if (is.na(row$inference[[1L]])) "unavailable" else row$inference[[1L]],
       p_value = row$p_value[[1L]])

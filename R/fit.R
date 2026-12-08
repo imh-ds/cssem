@@ -342,6 +342,13 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   for (h in names(block_noise)) {
     share <- block_noise[[h]] / stats::var(locked[, h], na.rm = TRUE)
     if (is.finite(share) && is.finite(reliability[[h]])) reliability[[h]] <- reliability[[h]] * max(0, 1 - share)
+    # associate() and its bootstrap re-estimate reliability from the
+    # per-respondent posterior variances, which do not contain this noise, so
+    # they would undo the shrink. Add the constant that makes the
+    # posterior-variance reliability equal the shrunk value.
+    signal <- stats::var(locked[, h], na.rm = TRUE)
+    extra <- signal / reliability[[h]] - signal - mean(oof_variance[, h], na.rm = TRUE)
+    if (is.finite(extra) && extra > 0) oof_variance[, h] <- oof_variance[, h] + extra
   }
   # Per-respondent posterior SD on the standardized score scale (heteroskedastic
   # respondent information; NA where no latent grid was used).
