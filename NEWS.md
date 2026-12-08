@@ -8,7 +8,7 @@
   fold's refitted encoder; components enter as specific-factor posterior means
   and also report the latent effect. Each outcome and construct block starts
   with an `(omnibus)` HC3 Wald row, the identified test that the block adds
-  anything; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
+  anything, with a wild-bootstrap p-value; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
   Delta R^2 and a multidimensionality flag for items. Requires a Gaussian
   outcome with linear main effects (and `retain_data = TRUE` for items);
   ineligible cases return rows with reasons.

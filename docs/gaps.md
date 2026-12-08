@@ -1144,7 +1144,12 @@ state that unit rows are not jointly identified. Results feed
 `.github/workflows/unique-effects-sim.yaml`) covers item and familywise type I
 error, power, omnibus calibration, sibling artifacts, the multidimensionality
 flag, component coverage, and naive sum-score, two-stage, and lavaan
-comparators. It has not been run, and its gate thresholds are provisional.
+comparators. The first run (200 replications per cell) kept unit-level type I
+error in range in every null item cell; its omnibus row, then referred to
+chi-square, rejected .066 at n = 300, so the omnibus p-value is now a
+restricted wild bootstrap (.055 over 3,200 null tests at n = 300 in a
+diagnostic run). Component cells await a rerun on the fixed higher-order
+estimator, and the gate thresholds are provisional.
 Design: Relay task CSEM-29.
 
 ## Features that should not be copied mechanically

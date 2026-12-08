@@ -402,7 +402,10 @@
 #' of the identification, not effects of their own. The first row of each
 #' block, unit `"(omnibus)"`, is the identified question: an HC3 Wald test
 #' that the block adds anything beyond the construct (degrees of freedom one
-#' fewer than the units), with its held-out increment. Read the per-unit rows
+#' fewer than the units), with its held-out increment. Its p-value comes from
+#' a restricted wild bootstrap (399 Rademacher draws on the residuals of the
+#' model without the block, shared within clusters); the chi-square reference
+#' rejected too often at n = 300. Read the per-unit rows
 #' as locating the effect under the assumption that one unit carries it.
 #'
 #' Results are associational.
