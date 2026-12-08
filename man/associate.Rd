@@ -69,7 +69,7 @@ sensitivity analysis). Constructs not named keep the posterior (or
 asserted) reliability carried on \code{fit}; when no reliability is available
 the corrected estimate is omitted rather than reported uncorrected.}
 
-\item{eiv_bootstrap}{Number of percentile-bootstrap replicates for the
+\item{eiv_bootstrap}{Number of bootstrap replicates for the
 corrected-estimate interval, standard error, and p-value. Zero (the
 default) disables all three. Use a large number (999 or more) when
 reporting p-values. See the section on corrected-path p-values.}
@@ -113,12 +113,14 @@ selection is repeated cross-validation only; it does not make causal claims.
 \section{Corrected-path p-values}{
 
 With \code{eiv_bootstrap} above zero, \code{corrected_effects} reports \code{corrected_se}
-(the standard deviation of the bootstrap draws) and \code{corrected_p}, a
-two-sided percentile-bootstrap p-value for a zero corrected coefficient:
-twice the smaller share of draws on either side of zero, with one added to
-the numerator count and denominator. The smallest attainable value is
-\code{2 / (eiv_bootstrap + 1)}. It uses the same draws as the interval, so the two
-agree about zero apart from borderline cases. Because
+(the standard deviation of the bootstrap draws) and \code{corrected_p}, the
+two-sided p-value for a zero corrected coefficient that inverts the
+interval: the level at which the interval's endpoint reaches zero. The
+interval is BCa (bias-corrected and accelerated, with a jackknife
+acceleration) stretched about the estimate, keeping its asymmetry, until its
+mean half-width is at least t(n - k - 1) times \code{corrected_se}; percentile
+intervals were too narrow at small n. The smallest attainable p-value is
+\code{2 / (eiv_bootstrap + 1)}. Because
 \code{latent_standardized_estimate} is the corrected estimate times a positive
 constant, the same p-value applies to it.
 

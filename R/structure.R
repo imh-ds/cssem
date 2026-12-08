@@ -1059,7 +1059,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   sensitivity analysis). Constructs not named keep the posterior (or
 #'   asserted) reliability carried on `fit`; when no reliability is available
 #'   the corrected estimate is omitted rather than reported uncorrected.
-#' @param eiv_bootstrap Number of percentile-bootstrap replicates for the
+#' @param eiv_bootstrap Number of bootstrap replicates for the
 #'   corrected-estimate interval, standard error, and p-value. Zero (the
 #'   default) disables all three. Use a large number (999 or more) when
 #'   reporting p-values. See the section on corrected-path p-values.
@@ -1088,12 +1088,14 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   [cssem_constraint()] for details.
 #' @section Corrected-path p-values:
 #' With `eiv_bootstrap` above zero, `corrected_effects` reports `corrected_se`
-#' (the standard deviation of the bootstrap draws) and `corrected_p`, a
-#' two-sided percentile-bootstrap p-value for a zero corrected coefficient:
-#' twice the smaller share of draws on either side of zero, with one added to
-#' the numerator count and denominator. The smallest attainable value is
-#' `2 / (eiv_bootstrap + 1)`. It uses the same draws as the interval, so the two
-#' agree about zero apart from borderline cases. Because
+#' (the standard deviation of the bootstrap draws) and `corrected_p`, the
+#' two-sided p-value for a zero corrected coefficient that inverts the
+#' interval: the level at which the interval's endpoint reaches zero. The
+#' interval is BCa (bias-corrected and accelerated, with a jackknife
+#' acceleration) stretched about the estimate, keeping its asymmetry, until its
+#' mean half-width is at least t(n - k - 1) times `corrected_se`; percentile
+#' intervals were too narrow at small n. The smallest attainable p-value is
+#' `2 / (eiv_bootstrap + 1)`. Because
 #' `latent_standardized_estimate` is the corrected estimate times a positive
 #' constant, the same p-value applies to it.
 #'
