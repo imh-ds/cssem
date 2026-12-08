@@ -174,3 +174,62 @@ test_that("the gate's own column cannot predict inside its gated equation (D3)",
   expect_error(associate(gate_fit$fit, specify_structure(Use ~ A, D ~ A),
     constraints = cssem_constraint(fixed = c("D~A" = 0))), "Constraints are not supported with gated")
 })
+
+# Phase 3: downstream rules (D5).
+
+gate_downstream <- local({
+  data <- .gate_frame(); set.seed(11); data$z <- .5 * data$a1 + stats::rnorm(nrow(data))
+  model <- specify_measurement(A = ordinal("a1", "a2", "a3"), Use = manifest("used"), Z = manifest("z"),
+    D = gated(ordinal("d1", "d2", "d3"), given = ~ used == 1), folds = 2L)
+  fit <- suppressWarnings(fit_states(model, data, seed = 3L, iterations = 4L))
+  list(data = data, fit = fit,
+    simple = associate(fit, specify_structure(Use ~ A, D ~ A, order = c("A", "Z", "Use", "D")), structural_repeats = 1L),
+    mixed = associate(fit, specify_structure(Z ~ A, D ~ Z + A, order = c("A", "Z", "Use", "D")), structural_repeats = 1L))
+})
+
+test_that("causal functions refuse gated constructs and name the gate", {
+  a <- gate_downstream$simple
+  expect_error(causal_effect(a, "A", "D"), "does not support gated\\(\\) constructs: 'D' was asked only of respondents with used == 1")
+  expect_s3_class(causal_effect(a, "A", "Use"), "causal_effect")
+  expect_error(causal_indirect_effect(gate_downstream$mixed, "A", "D", adjust = "Use"), "causal_indirect_effect\\(\\) does not support gated")
+})
+
+test_that("indirect effects need one population along the path and are labelled with it", {
+  expect_error(indirect_effect(gate_downstream$mixed, "A", "D"), "cannot combine equations fitted on different respondents")
+  shared <- indirect_effect(gate_downstream$simple, "A", "D")
+  expect_identical(shared$population, "used == 1")
+  expect_equal(shared$n, sum(gate_downstream$data$used == 1L))
+  expect_identical(indirect_effect(gate_downstream$simple, "A", "Use")$population, "all")
+})
+
+test_that("fitted values, residuals, and the parameter table follow each equation's rows", {
+  a <- gate_downstream$simple; asked <- gate_downstream$data$used == 1L
+  expect_true(all(is.na(fitted(a)$D[!asked])))
+  expect_true(all(is.finite(fitted(a)$D[asked])))
+  expect_true(all(is.na(residuals(a)$D[!asked])))
+  table <- parameter_table(a)
+  expect_equal(table$n[table$outcome == "D"], sum(asked))
+  expect_identical(table$population[table$outcome == "D"], "used == 1")
+  expect_output(print(a), "D: fitted on respondents with used == 1 \\(n = 181 of 400\\)")
+  expect_output(print(evidence_report(a)), "Effects on D are fitted on respondents with used == 1")
+})
+
+test_that("prediction on new data predicts a gated outcome only for eligible rows", {
+  data <- gate_downstream$data[1:30, ]
+  data$used[1:2] <- NA
+  prediction <- predict(gate_downstream$simple, newdata = data, outcomes = "D")$predictions
+  expect_identical(prediction$status[1:2], rep("gate_unknown", 2L))
+  skipped <- which(data$used %in% 0L)
+  expect_true(all(prediction$status[skipped] == "not_eligible"))
+  expect_true(all(is.na(prediction$prediction[c(1:2, skipped)])))
+  asked <- which(data$used %in% 1L)
+  expect_true(all(is.finite(prediction$prediction[asked])))
+})
+
+test_that("unique effects and group comparison decline gated equations with a reason", {
+  out <- unique_effects(gate_downstream$simple, outcome = "D", construct = "A")
+  expect_true(all(out$status != "available"))
+  expect_true(any(grepl("gated population \\(used == 1\\)", out$reason)))
+  expect_error(group_comparison(gate_downstream$simple, group = rep(1:2, length.out = 400L)),
+    "does not support gated\\(\\) constructs yet \\('D'\\)")
+})

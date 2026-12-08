@@ -195,6 +195,7 @@ evidence_report <- function(association, fit = NULL, routing = NULL, causal = li
     effects = .evidence_effects(association, routing),
     causal_claims = .evidence_causal_claims(routing, causal),
     unique_effects = if (is.null(unique)) NULL else .evidence_unique_effects(unique),
+    populations = .evidence_populations(association),
     status = "reported"), class = "evidence_report")
   parents <- list()
   association_provenance <- association$provenance_record
@@ -255,6 +256,9 @@ print.evidence_report <- function(x, ...) {
     row <- x$effects[i, ]
     cat(sprintf("  * %s: %s (structural coefficient %s)\n", row$path, row$estimate_target, num(row$structural_estimate, 2)))
   }
+  if (!is.null(x$populations) && nrow(x$populations)) for (i in seq_len(nrow(x$populations)))
+    cat(sprintf("  Effects on %s are fitted on respondents with %s (n = %d); conditional on being asked.\n",
+      x$populations$outcome[[i]], x$populations$population[[i]], x$populations$n_used[[i]]))
 
   if (!is.null(x$causal_claims)) {
     cat("\nCausal claims\n")

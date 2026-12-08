@@ -1,0 +1,85 @@
+# CSEM-32 phase 3: rules for results built on an association whose equations
+# were fitted on different respondents (gated() constructs). See the spec
+# "Interpretation and refusals (D5)".
+
+# Rows (over association$scores) used by one outcome's equation.
+.equation_rows_of <- function(association, outcome) {
+  rows <- association$equation_rows[[outcome]]
+  if (is.null(rows)) rep(TRUE, nrow(association$scores)) else rows
+}
+
+# Population label of one outcome's equation: "all" or the gate condition.
+.equation_population_of <- function(association, outcome) {
+  population <- association$equation_population
+  if (is.null(population) || !outcome %in% names(population)) "all" else unname(population[[outcome]])
+}
+
+.gated_constructs_in <- function(association, constructs) {
+  model <- association$fit$model
+  if (is.null(model)) character() else intersect(constructs, .gated_names(model))
+}
+
+# Causal estimands need a selection model once an equation is restricted to
+# the respondents a gate let through, so they are refused (D5).
+.refuse_gated_causal <- function(association, constructs, caller) {
+  gated <- .gated_constructs_in(association, constructs)
+  if (!length(gated)) return(invisible(NULL))
+  gates <- vapply(gated, function(nm) paste(deparse(association$fit$model$constructs[[nm]]$gate[[2L]],
+    width.cutoff = 500L), collapse = " "), character(1))
+  stop(sprintf(paste0("%s() does not support gated() constructs: %s was asked only of respondents with %s, ",
+    "and a causal effect within that population would need a model of who was asked. ",
+    "Use associate() or indirect_effect() for the conditional association."), caller,
+    paste(sprintf("'%s'", gated), collapse = ", "), paste(unique(gates), collapse = " / ")), call. = FALSE)
+}
+
+# Equations combined along the x -> y paths must share one population: a
+# product of coefficients estimated on different respondents has no
+# interpretation. Returns the shared population and the rows to use.
+.path_population <- function(association, x, y, caller) {
+  paths <- .structure_paths(association$structure, x, y)
+  outcomes <- intersect(unique(c(unlist(lapply(paths, `[`, -1L)), y)), names(association$full_models))
+  if (!length(outcomes)) outcomes <- y
+  populations <- vapply(outcomes, function(o) .equation_population_of(association, o), character(1))
+  if (length(unique(populations)) > 1L)
+    stop(sprintf(paste0("%s() cannot combine equations fitted on different respondents: %s. ",
+      "Indirect effects are available only when every equation on the path shares one population."), caller,
+      paste(sprintf("'%s' (%s)", outcomes, populations), collapse = ", ")), call. = FALSE)
+  rows <- Reduce(`&`, lapply(outcomes, function(o) .equation_rows_of(association, o)))
+  list(population = unname(populations[[1L]]), rows = rows, outcomes = outcomes)
+}
+
+# Prediction on new data for a gated equation: TRUE where every gate of the
+# equation's gated constructs holds, FALSE where one is FALSE, NA where a gate
+# cannot be evaluated (its column is absent or missing).
+.prediction_gate_eligibility <- function(association, outcome, newdata) {
+  model <- association$fit$model
+  predictors <- names(association$structure$effects[[outcome]])
+  constructs <- unique(c(outcome, unlist(lapply(predictors, .predictor_constructs), use.names = FALSE)))
+  gated <- .gated_constructs_in(association, constructs)
+  eligible <- rep(TRUE, nrow(newdata))
+  for (nm in gated) {
+    gate <- model$constructs[[nm]]$gate
+    value <- if (all(all.vars(gate) %in% names(newdata))) .evaluate_gate(nm, gate, newdata) else rep(NA, nrow(newdata))
+    eligible <- eligible & value
+  }
+  eligible
+}
+
+# One line per equation fitted on a gated population, for print and summary.
+.print_gated_populations <- function(association) {
+  population <- association$equation_population
+  if (is.null(population)) return(invisible(NULL))
+  for (outcome in names(population)[population != "all"])
+    cat(sprintf("  %s: fitted on respondents with %s (n = %d of %d); estimates are conditional on being asked\n",
+      outcome, population[[outcome]], sum(.equation_rows_of(association, outcome)), nrow(association$scores)))
+  invisible(NULL)
+}
+
+# Gated equations for evidence_report(): outcome, population, n_used.
+.evidence_populations <- function(association) {
+  population <- association$equation_population
+  gated <- if (is.null(population)) character() else names(population)[population != "all"]
+  data.frame(outcome = gated, population = unname(population[gated]),
+    n_used = vapply(gated, function(o) sum(.equation_rows_of(association, o)), integer(1)),
+    stringsAsFactors = FALSE, row.names = NULL)
+}

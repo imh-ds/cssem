@@ -409,6 +409,10 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   eiv_bootstrap <- as.integer(eiv_bootstrap)
   if (is.na(eiv_bootstrap) || eiv_bootstrap < 0L) stop("eiv_bootstrap must be a non-negative integer.", call. = FALSE)
   if (!is.numeric(delta) || length(delta) != 1L || !is.finite(delta) || delta == 0) stop("delta must be a non-zero numeric scalar.", call. = FALSE)
+  # Equations on the paths must share one population (D5); a gated one is
+  # estimated on its eligible rows and the result is labelled with it.
+  shared <- .path_population(association, x, y, "indirect_effect")
+  scores <- scores[shared$rows, , drop = FALSE]
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
@@ -436,7 +440,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   }
 
   result <- structure(c(core, list(association = association, x = x, y = y, mediators = mediators,
-    n = nrow(scores), delta = delta,
+    n = nrow(scores), delta = delta, population = shared$population,
     disattenuated = !is.null(reliability), bootstrap = eiv_bootstrap, status = "associational")),
     class = "indirect_effect")
   result$provenance_record <- .cssem_provenance_association_result("indirect_effect", mediation_call,

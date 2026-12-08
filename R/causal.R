@@ -262,6 +262,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   if (!all(constructs %in% names(scores))) stop("treatment, outcome, and adjust must be locked construct names.", call. = FALSE)
   if (treatment %in% c(outcome, adjust) || outcome %in% adjust) stop("treatment, outcome, and adjust must be distinct.", call. = FALSE)
   .refuse_higher_order_overlap(association, constructs, "causal_effect")
+  .refuse_gated_causal(association, constructs, "causal_effect")
   design_audit <- NULL
   if (!is.null(design)) {
     if (!inherits(design, "cssem_causal_design")) stop("design must be a cssem_causal_design.", call. = FALSE)

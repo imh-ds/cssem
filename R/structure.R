@@ -1574,5 +1574,6 @@ specification_gap <- function(association, scope = NULL) {
 #' @export
 print.cssem_association <- function(x, ...) {
   cat("CS-SEM associational fit:", length(x$full_models), "declared outcome(s); causal interpretation disabled\n")
+  .print_gated_populations(x)
   invisible(x)
 }

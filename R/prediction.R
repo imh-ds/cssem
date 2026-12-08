@@ -330,6 +330,11 @@ predict.cssem_association <- function(object, newdata, outcomes = NULL,
     row_status <- .prediction_status(scored$status, constructs)
     valid <- row_status %in% c("ok", "partial") &
       apply(as.matrix(states), 1L, function(x) all(is.finite(x)))
+    # A gated equation predicts only for rows its gates let through (D5).
+    eligible <- .prediction_gate_eligibility(object, outcome, newdata)
+    row_status[eligible %in% FALSE] <- "not_eligible"
+    row_status[is.na(eligible)] <- "gate_unknown"
+    valid <- valid & eligible %in% TRUE
     values <- rep(NA_real_, nrow(newdata))
     family <- .structural_family(model$family)
     probabilities <- NULL; classes <- rep(NA_real_, nrow(newdata))

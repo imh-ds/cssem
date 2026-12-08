@@ -425,6 +425,10 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   comparison_call <- match.call()
   .preserve_seed()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association object.", call. = FALSE)
+  gated <- .gated_constructs_in(association, names(association$scores))
+  if (length(gated))
+    stop(sprintf("group_comparison() does not support gated() constructs yet (%s): its equations use different respondents.",
+      paste(sprintf("'%s'", gated), collapse = ", ")), call. = FALSE)
   if (length(permutations) != 1L || !is.numeric(permutations) || !is.finite(permutations) ||
       permutations < 0 || permutations != as.integer(permutations)) stop("permutations must be a non-negative whole number.", call. = FALSE)
   if (length(seed) != 1L || !is.numeric(seed) || !is.finite(seed) || seed != as.integer(seed))

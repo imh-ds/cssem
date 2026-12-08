@@ -196,6 +196,8 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   if (!all(adjust %in% all_names)) stop("adjust must be locked construct names.", call. = FALSE)
   if (any(adjust %in% c(x, y))) stop("adjust must be distinct from x and y.", call. = FALSE)
   if (!is.null(mediators) && !all(mediators %in% all_names)) stop("mediators must be locked construct names.", call. = FALSE)
+  .refuse_gated_causal(association, unique(c(x, y, adjust, mediators,
+    unlist(.structure_paths(association$structure, x, y), use.names = FALSE))), "causal_indirect_effect")
   eiv_bootstrap <- as.integer(eiv_bootstrap)
   if (is.na(eiv_bootstrap) || eiv_bootstrap < 0L) stop("eiv_bootstrap must be a non-negative integer.", call. = FALSE)
   if (!is.numeric(delta) || length(delta) != 1L || !is.finite(delta) || delta == 0) stop("delta must be a non-zero numeric scalar.", call. = FALSE)

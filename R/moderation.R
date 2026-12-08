@@ -142,6 +142,10 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
   if (!all(c(outcome, predictor, moderator) %in% names(scores))) stop("outcome, predictor, and moderator must be locked construct names.", call. = FALSE)
+  # A gated outcome's equation, its moderator values and bootstrap use only its
+  # eligible rows.
+  if (outcome %in% names(association$full_models)) scores <- scores[.equation_rows_of(association, outcome), , drop = FALSE]
+  population <- .equation_population_of(association, outcome)
   model <- association$full_models[[outcome]]
   if (is.null(model)) stop("outcome is not a declared endogenous construct.", call. = FALSE)
   interaction_name <- .find_interaction(model, predictor, moderator)
@@ -189,7 +193,7 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   }
 
   result <- structure(list(association = association, outcome = outcome, predictor = predictor, moderator = moderator, levels = levels,
-    slopes = slopes, interaction = interaction, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
+    slopes = slopes, interaction = interaction, population = population, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
     johnson_neyman = jn, status = "associational"), class = "conditional_slopes")
   result$provenance_record <- .cssem_provenance_association_result("conditional_slopes", slopes_call,
     settings = list(outcome = outcome, predictor = predictor, moderator = moderator,
@@ -277,6 +281,8 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
     !is.null(model) && any(vapply(names(model$shapes), function(p) .is_interaction(p) && moderator %in% .interaction_terms(p), logical(1)))
   }, logical(1)))
   if (!moderates) stop("moderator does not appear in any declared interaction term.", call. = FALSE)
+  shared <- .path_population(association, x, y, "conditional_indirect_effect")
+  scores <- scores[shared$rows, , drop = FALSE]
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
@@ -327,7 +333,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
   )
 
   result <- structure(list(association = association, x = x, y = y, moderator = moderator, levels = levels, conditional = conditional, index = index,
-    n = nrow(scores), disattenuated = disattenuated, bootstrap = eiv_bootstrap,
+    n = nrow(scores), population = shared$population, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
     min_reliability = min_reliability, status = "associational"), class = "conditional_indirect_effect")
   result$provenance_record <- .cssem_provenance_association_result("conditional_indirect_effect",
     moderated_mediation_call,
