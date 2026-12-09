@@ -5,7 +5,18 @@
 * `associate(effect_level = "within")` centers each locked score on its
   cluster mean and corrects for measurement error relative to the
   within-cluster variance, so effects describe variation inside clusters.
-  Between-cluster effects are not estimated.
+* `associate(effect_level = "between")` regresses cluster means (one row per
+  cluster, at least six clusters) and corrects for the within-cluster noise
+  left in each mean, using the within-cluster variance divided by the
+  harmonic mean cluster size. It describes differences among clusters. Neither
+  level supports gated constructs, constraints or categorical outcomes.
+* `indirect_effect()` and the moderation functions resample whole clusters in
+  their bootstraps for clustered associations.
+* Local check, 60 and 30 replications at 60 clusters of 10: the within
+  estimate is unbiased (bias about 0) and the between estimate is about .02
+  high; intervals covered every time, so they are conservative (between
+  intervals about twice the empirical 95% width). A CI-scale calibration run
+  is still to do.
 * With clusters given to `fit_states()`, corrected-effect intervals now
   resample whole clusters (and the BCa jackknife leaves out whole clusters)
   instead of single rows; before, they ignored the dependence among rows of

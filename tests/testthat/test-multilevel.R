@@ -47,3 +47,38 @@ test_that("the corrected-effect bootstrap resamples whole clusters", {
   jack <- .eiv_jackknife(scores, "Y", "X", c(X = .8, Y = .8), 1L, groups = groups)
   expect_equal(nrow(jack), 4L)
 })
+
+test_that("mediation and moderation bootstraps resample whole clusters", {
+  skip_on_cran()
+  scores <- data.frame(X = rnorm(12), Y = rnorm(12))
+  tagged <- structure(scores, cluster = rep(1:3, each = 4))
+  set.seed(2)
+  draw <- .resample_scores(tagged)
+  expect_equal(nrow(draw) %% 4L, 0L)
+  expect_null(attr(draw, "cluster"))
+  expect_equal(nrow(.resample_scores(scores)), 12L)
+  fx <- multilevel_fixture(K = 30, m = 8)
+  a <- suppressWarnings(associate(fx$fit, specify_structure(Y ~ X), structural_repeats = 1, seed = 1,
+    fixed_shapes = list(Y = c(X = "linear")), effect_level = "within"))
+  expect_length(a$cluster_rows, nrow(a$scores))
+  ie <- suppressWarnings(indirect_effect(a, "X", "Y", eiv_bootstrap = 20))
+  expect_s3_class(ie, "indirect_effect")
+})
+
+test_that("effect_level = 'between' regresses cluster means with a reliability correction", {
+  skip_on_cran()
+  set.seed(11); K <- 80; m <- 10; N <- K * m; cl <- rep(seq_len(K), each = m)
+  bxk <- rnorm(K); byk <- -.8 * bxk + .6 * rnorm(K)
+  d <- cbind(.higher_order_items(bxk[cl] + rnorm(N), "x", .7, 4),
+    .higher_order_items(byk[cl] + .5 * rnorm(N), "y", .7, 4)); d$g <- cl
+  model <- specify_measurement(X = do.call(ordinal, as.list(paste0("x", 1:4))),
+    Y = do.call(ordinal, as.list(paste0("y", 1:4))), folds = 3)
+  fit <- suppressWarnings(fit_states(model, d, cluster = "g", seed = 1, iterations = 3, diagnostics = FALSE))
+  a <- suppressWarnings(associate(fit, specify_structure(Y ~ X), structural_repeats = 1, seed = 1,
+    eiv_bootstrap = 40, shadow_scope = "temporal", fixed_shapes = list(Y = c(X = "linear")), effect_level = "between"))
+  expect_equal(nrow(a$scores), K)
+  expect_identical(a$effect_level, "between")
+  expect_lt(a$corrected_effects$latent_standardized_estimate, -.5)
+  expect_error(associate(fit, specify_structure(Y ~ X), structural_repeats = 1, seed = 1,
+    effect_level = "between", folds = rep(1:3, length.out = N)[seq_len(N)]), NA)
+})

@@ -89,6 +89,29 @@
 # association's rows); .corrected_models() then re-derives reliability on
 # those rows. Selection on a latent state shrinks the score variance but not
 # its error variance, so the association-level reliability would overstate it.
+# Mark scores with the cluster of each row so the bootstrap in the mediation and
+# moderation functions resamples whole clusters (NULL clusters: plain rows).
+.tag_clusters <- function(scores, association, rows = NULL) {
+  groups <- association$cluster_rows
+  if (is.null(groups)) return(scores)
+  if (!is.null(rows) && length(groups) == length(rows)) groups <- groups[rows]
+  if (length(groups) == nrow(scores)) attr(scores, "cluster") <- groups
+  scores
+}
+
+# Rows of a bootstrap draw: whole clusters with replacement when the scores are
+# tagged with clusters, single rows otherwise.
+.resample_scores <- function(scores) {
+  groups <- attr(scores, "cluster")
+  n <- nrow(scores)
+  if (is.null(groups)) return(scores[sample.int(n, n, replace = TRUE), , drop = FALSE])
+  units <- split(seq_len(n), as.character(groups))
+  idx <- unlist(units[sample.int(length(units), length(units), replace = TRUE)], use.names = FALSE)
+  out <- scores[idx, , drop = FALSE]
+  attr(out, "cluster") <- NULL
+  out
+}
+
 .gated_reliability <- function(reliability, association, rows) {
   if (is.null(reliability) || is.null(rows) || all(rows) || is.null(association$score_error_variance))
     return(reliability)

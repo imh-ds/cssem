@@ -50,7 +50,7 @@
   naive_index <- rep(NA_real_, replicates); dis_index <- rep(NA_real_, replicates)
   set.seed(seed + 707L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     spread <- .safe_scale(resampled[[moderator]])
     nc <- .moderated_conditional(refit, resampled, order, x, y, paths, moderator, levels, delta)
@@ -100,7 +100,7 @@
   n <- nrow(scores); main <- rep(NA_real_, replicates); interaction <- rep(NA_real_, replicates)
   set.seed(seed + 606L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     use <- if (disattenuate && !is.null(reliability)) .corrected_models(refit, resampled, reliability)$models else refit
     main[b] <- .model_slope(use[[outcome]], predictor); interaction[b] <- .model_slope(use[[outcome]], interaction_name)
@@ -144,7 +144,10 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   if (!all(c(outcome, predictor, moderator) %in% names(scores))) stop("outcome, predictor, and moderator must be locked construct names.", call. = FALSE)
   # A gated outcome's equation, its moderator values and bootstrap use only its
   # eligible rows.
-  if (outcome %in% names(association$full_models)) scores <- scores[.equation_rows_of(association, outcome), , drop = FALSE]
+  if (outcome %in% names(association$full_models)) {
+    eq_rows <- .equation_rows_of(association, outcome)
+    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows)
+  }
   population <- .equation_population_of(association, outcome)
   model <- association$full_models[[outcome]]
   if (is.null(model)) stop("outcome is not a declared endogenous construct.", call. = FALSE)
@@ -284,7 +287,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
   }, logical(1)))
   if (!moderates) stop("moderator does not appear in any declared interaction term.", call. = FALSE)
   shared <- .path_population(association, x, y, "conditional_indirect_effect")
-  scores <- scores[shared$rows, , drop = FALSE]
+  scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]

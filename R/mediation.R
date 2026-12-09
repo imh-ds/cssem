@@ -270,7 +270,7 @@
   dis_path <- matrix(NA_real_, replicates, length(mediating))
   set.seed(seed + 808L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     naive <- .decompose_effects(refit, resampled, order, x, y, paths, delta)
     naive_summary[b, ] <- c(naive$total, naive$direct, naive$indirect_total)
@@ -417,7 +417,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   # Equations on the paths must share one population (D5); a gated one is
   # estimated on its eligible rows and the result is labelled with it.
   shared <- .path_population(association, x, y, "indirect_effect")
-  scores <- scores[shared$rows, , drop = FALSE]
+  scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]

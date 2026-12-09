@@ -1145,9 +1145,11 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   variance relative to the within-cluster variance, so effects describe
 #'   variation inside clusters and are not mixed with between-cluster
 #'   differences. With clusters, corrected-effect intervals resample whole
-#'   clusters at either level, and `$cluster_structure` reports cluster counts,
-#'   sizes, and each score's intraclass correlation. Between-cluster effects are
-#'   not estimated.
+#'   clusters, and `$cluster_structure` reports cluster counts, sizes, and each
+#'   score's intraclass correlation. `"between"` regresses cluster means (one
+#'   row per cluster, at least six clusters) with a reliability correction for
+#'   the within-cluster noise left in each mean; it describes differences among
+#'   clusters, not people. Neither level supports gated constructs.
 #' @param constraints Optional [cssem_constraint()] declaration. Constraints
 #'   apply only to selected linear locked-score edges; EIV overrides,
 #'   `eiv_bootstrap`, information weighting, interactions, and nonlinear
@@ -1197,7 +1199,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
                              respondent_weighting = c("none", "information"),
                              preset = c("default", "exploratory"), level = .95,
                              missing_policy = c("complete", "error"), fixed_shapes = NULL,
-                             constraints = NULL, effect_level = c("total", "within")) {
+                             constraints = NULL, effect_level = c("total", "within", "between")) {
   associate_call <- match.call()
   effect_level <- match.arg(effect_level)
   .preserve_seed()
@@ -1369,6 +1371,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   if (identical(effect_level, "within")) {
     if (is.null(cluster_rows))
       stop("effect_level = \"within\" needs clusters: pass `cluster` to fit_states().", call. = FALSE)
+    if (length(.gated_names(fit$model)))
+      stop("effect_level = \"within\" is not supported with gated() constructs.", call. = FALSE)
     if (!is.null(constraints) && isTRUE(constraints$active))
       stop("Constraints are not supported with effect_level = \"within\".", call. = FALSE)
     if (any(vapply(response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))))
@@ -1392,6 +1396,43 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     }
     posterior_var <- NULL; respondent_weights <- NULL
   }
+  if (identical(effect_level, "between")) {
+    # One row per cluster: the cluster mean of every score. A cluster mean of m
+    # rows carries the within-cluster variance (true within variation plus
+    # measurement error) divided by m, so its reliability is
+    # 1 - (within variance / harmonic mean m) / variance of the means.
+    if (is.null(cluster_rows))
+      stop("effect_level = \"between\" needs clusters: pass `cluster` to fit_states().", call. = FALSE)
+    if (length(.gated_names(fit$model)))
+      stop("effect_level = \"between\" is not supported with gated() constructs.", call. = FALSE)
+    if (!is.null(constraints) && isTRUE(constraints$active))
+      stop("Constraints are not supported with effect_level = \"between\".", call. = FALSE)
+    if (any(vapply(response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))))
+      stop("effect_level = \"between\" supports Gaussian structural outcomes only.", call. = FALSE)
+    key <- as.character(cluster_rows); units <- unique(key); k <- length(units)
+    sizes <- as.numeric(table(factor(key, levels = units)))
+    if (k < 6L) stop("effect_level = \"between\" needs at least six clusters.", call. = FALSE)
+    harmonic_m <- k / sum(1 / sizes)
+    unit_first <- match(units, key)
+    unit_folds <- folds[unit_first]
+    if (length(unique(unit_folds)) < 2L) stop("Clusters fall in fewer than two validation folds.", call. = FALSE)
+    between <- scores[unit_first, , drop = FALSE]
+    new_reliability <- reliability_vec; new_error <- score_error_variance
+    for (nm in names(scores)) {
+      if (!is.numeric(scores[[nm]])) next
+      between[[nm]] <- as.numeric(tapply(scores[[nm]], factor(key, levels = units), mean))
+      msw <- sum((scores[[nm]] - stats::ave(scores[[nm]], key))^2) / max(nrow(scores) - k, 1L)
+      v <- stats::var(between[[nm]])
+      e <- msw / harmonic_m
+      new_error[[nm]] <- e
+      new_reliability[[nm]] <- if (is.finite(v) && v > 0) max(1 - e / v, 0) else NA_real_
+    }
+    scores <- between; reliability_vec <- new_reliability; score_error_variance <- new_error
+    folds <- unit_folds; fold_sets <- .structural_fold_sets(folds, structural_repeats, seed, groups = NULL)
+    score_row_ids <- score_row_ids[unit_first]
+    posterior_var <- NULL; respondent_weights <- NULL
+    cluster_rows <- NULL
+  }
   global <- list(scores = scores, folds = folds, fold_sets = fold_sets, posterior_var = posterior_var,
     respondent_weights = respondent_weights, reliability = reliability_vec)
   equation_rows <- list(); equation_population <- list()
@@ -1408,7 +1449,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       scores <- global$scores; folds <- global$folds; fold_sets <- global$fold_sets
       posterior_var <- global$posterior_var; respondent_weights <- global$respondent_weights
       reliability_vec <- global$reliability
-      if (identical(effect_level, "within"))
+      if (effect_level != "total")
         equation_error_var <- score_error_variance[intersect(equation_constructs, names(score_error_variance))]
     } else {
       if (sum(rows) < 2L || length(unique(global$folds[rows])) < 2L)
@@ -1618,7 +1659,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     contributions = do.call(rbind, contributions), predictions = predictions, specification_gap = do.call(rbind, gaps), full_models = models,
     corrected_effects = corrected_table, numerical_diagnostics = .structural_numerical_diagnostics(corrected_table),
     reliability = reliability_vec, score_error_variance = score_error_variance, eiv_bootstrap = eiv_bootstrap,
-    effect_level = effect_level, cluster_structure = cluster_structure,
+    effect_level = effect_level, cluster_structure = cluster_structure, cluster_rows = cluster_rows,
     respondent_weighting = respondent_weighting, level = level, scores = scores,
     equation_rows = equation_rows, equation_population = unlist(equation_population),
     constraints = constraints, constraint_diagnostics = constraint_diagnostics,

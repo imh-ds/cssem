@@ -24,7 +24,7 @@ associate(
   missing_policy = c("complete", "error"),
   fixed_shapes = NULL,
   constraints = NULL,
-  effect_level = c("total", "within")
+  effect_level = c("total", "within", "between")
 )
 }
 \arguments{
@@ -110,9 +110,11 @@ and \code{\link[=group_comparison]{group_comparison()}} applies the constraints 
 variance relative to the within-cluster variance, so effects describe
 variation inside clusters and are not mixed with between-cluster
 differences. With clusters, corrected-effect intervals resample whole
-clusters at either level, and \verb{$cluster_structure} reports cluster counts,
-sizes, and each score's intraclass correlation. Between-cluster effects are
-not estimated.}
+clusters, and \verb{$cluster_structure} reports cluster counts, sizes, and each
+score's intraclass correlation. \code{"between"} regresses cluster means (one
+row per cluster, at least six clusters) with a reliability correction for
+the within-cluster noise left in each mean; it describes differences among
+clusters, not people. Neither level supports gated constructs.}
 }
 \value{
 An object of class \code{cssem_association}.
