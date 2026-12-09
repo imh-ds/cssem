@@ -1,5 +1,17 @@
 # cssem (development version)
 
+## Multilevel interim (2026-12-09)
+
+* `associate(effect_level = "within")` centers each locked score on its
+  cluster mean and corrects for measurement error relative to the
+  within-cluster variance, so effects describe variation inside clusters.
+  Between-cluster effects are not estimated.
+* With clusters given to `fit_states()`, corrected-effect intervals now
+  resample whole clusters (and the BCa jackknife leaves out whole clusters)
+  instead of single rows; before, they ignored the dependence among rows of
+  a cluster. `associate()` reports `$cluster_structure` (cluster counts,
+  sizes, intraclass correlation of each score).
+
 ## Gated constructs for skip logic (2026-12-08)
 
 * New `gated(items, given = ~ condition)` declares a construct that was asked

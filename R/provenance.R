@@ -32,7 +32,7 @@
   allowed <- c("folds", "spline_df", "smooth_uncertainty", "shape_stability_min",
     "shape_alpha", "shape_min_gain", "structural_repeats", "seed", "shadow_scope",
     "reliability", "eiv_bootstrap", "respondent_weighting", "preset", "level",
-    "missing_policy", "fixed_shapes", "constraints")
+    "missing_policy", "fixed_shapes", "constraints", "effect_level")
   settings[intersect(names(settings), allowed)]
 }
 

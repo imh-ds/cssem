@@ -23,7 +23,8 @@ associate(
   level = 0.95,
   missing_policy = c("complete", "error"),
   fixed_shapes = NULL,
-  constraints = NULL
+  constraints = NULL,
+  effect_level = c("total", "within")
 )
 }
 \arguments{
@@ -102,6 +103,16 @@ constrained coefficient of every edge as \code{naive_estimate} and no corrected
 estimates, standard errors, or p-values; the causal functions refuse it,
 and \code{\link[=group_comparison]{group_comparison()}} applies the constraints within each group. See
 \code{\link[=cssem_constraint]{cssem_constraint()}} for details.}
+
+\item{effect_level}{\code{"total"} (default) uses the locked scores as they are.
+\code{"within"} centers every score on its cluster mean (clusters given to
+\code{\link[=fit_states]{fit_states()}}) and re-derives reliability from the measurement error
+variance relative to the within-cluster variance, so effects describe
+variation inside clusters and are not mixed with between-cluster
+differences. With clusters, corrected-effect intervals resample whole
+clusters at either level, and \verb{$cluster_structure} reports cluster counts,
+sizes, and each score's intraclass correlation. Between-cluster effects are
+not estimated.}
 }
 \value{
 An object of class \code{cssem_association}.
