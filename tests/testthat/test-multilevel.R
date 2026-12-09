@@ -82,3 +82,21 @@ test_that("effect_level = 'between' regresses cluster means with a reliability c
   expect_error(associate(fit, specify_structure(Y ~ X), structural_repeats = 1, seed = 1,
     effect_level = "between", folds = rep(1:3, length.out = N)[seq_len(N)]), NA)
 })
+
+test_that("the multilevel calibration manifest and generator are consistent", {
+  m <- multilevel_manifest("full")
+  expect_equal(nrow(m), 24L)
+  expect_false(anyDuplicated(m$scenario) > 0)
+  g <- .multilevel_validation_data(200, 10, .3, .4, -.4, seed = 3)
+  expect_equal(nrow(g$data), 2000L)
+  expect_equal(g$truth[["between"]], -.4)
+  # a few hundred clusters recover the generator's levels in the raw latent scale
+  expect_true(abs(g$total_cor) < .4)
+})
+
+test_that("validate_multilevel scores one replication at both levels", {
+  skip_on_cran()
+  r <- validate_multilevel(multilevel_manifest("screening")[2, ], reps = 1, eiv_bootstrap = 20, seed = 4)
+  expect_setequal(paste(r$engine, r$metric), c("cssem within", "cssem between", "cssem_total within", "cssem_total between"))
+  expect_true(all(r$status == "success"))
+})
