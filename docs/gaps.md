@@ -394,8 +394,7 @@ respondents would have answered, which is what FIML comparators estimate. The
 validation harness (`gated_manifest()`, `validate_gated()`, and
 `.github/workflows/gated-sim.yaml`) gates bias below .03 and coverage and type I
 error within two Monte Carlo standard errors in cells without an unmeasured
-cause shared by the gate and the outcome; its run is pending. Design: Relay
-task CSEM-32.
+cause shared by the gate and the outcome. Validation (run 48255601605, 200 replications per cell): bias is at most .025 in every gated cell (B to D at most about .01) and type I error is .045 to .055. 12 of 30 gated cells pass the release gate and 6 fail on coverage, kept as is by the owner: five are over-coverage (.985 to .990) on A to B or B to Use, paths the gate does not touch, where intervals are slightly conservative; one is D to E at .90 (Monte Carlo SE .021) with beta 0 in the gated-predictor cell. The 12 cells with an unmeasured shared cause are reported, not gated. Design: Relay task CSEM-32.
 
 ### [x] G6. Measurement split control and honest outer validation
 

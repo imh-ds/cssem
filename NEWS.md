@@ -25,7 +25,11 @@
   gate and the outcome, a gated predictor, nonresponse among the eligible, and
   answers despite a false gate) and score bias, coverage, and type I error
   against each path's population target, the sample ledger, and listwise,
-  lavaan FIML, and pairwise sum-score comparators.
+  lavaan FIML, and pairwise sum-score comparators. In the 200-replication run
+  bias stays at or below .025 (about .01 for the gated outcome's own slope) and
+  type I error is .045 to .055. Six of 30 gated cells miss the coverage window:
+  five are slightly conservative (.985 to .990) on paths the gate does not
+  touch, one is D to E at .90 (Monte Carlo SE .021).
 * A subset equation's reliability and latent standardization now use the
   construct's error variance, which selection on the latent state does not
   change. Before, a gate that depends on an earlier construct overstated
