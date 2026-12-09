@@ -26,6 +26,19 @@
   answers despite a false gate) and score bias, coverage, and type I error
   against each path's population target, the sample ledger, and listwise,
   lavaan FIML, and pairwise sum-score comparators.
+* A subset equation's reliability and latent standardization now use the
+  construct's error variance, which selection on the latent state does not
+  change. Before, a gate that depends on an earlier construct overstated
+  reliability on the eligible rows and left the gated slope about .04 too
+  high (.08 under nonresponse). The same correction applies to ungated data
+  with prior-only rows. `indirect_effect()` and the moderation functions use
+  it for gated subsets too.
+* Whole-row rule, kept on purpose: a respondent who skips every item of a
+  construct that was asked of them (nonresponse) leaves every equation, also
+  those that do not involve it. When that nonresponse depends on another
+  construct, those equations describe the retained respondents, not everyone,
+  and the validation scores that cell's other paths against the retained
+  population.
 
 ## Corrected-path intervals (2026-12-08)
 

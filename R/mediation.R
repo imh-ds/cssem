@@ -147,10 +147,15 @@
 .corrected_models <- function(models, scores, reliability, posterior_var = NULL) {
   corrected <- vector("list", length(models)); names(corrected) <- names(models)
   eligible <- logical(); stable <- logical()
+  # Scores restricted to a gated population carry their constructs' error
+  # variances (see .gated_reliability()), from which reliability on these rows
+  # is re-derived.
+  error_var <- attr(reliability, "error_var")
   for (outcome in names(models)) {
     model <- models[[outcome]]; if (is.null(model)) next
     predictors <- names(model$shapes)
-    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, posterior_var = posterior_var)
+    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, posterior_var = posterior_var,
+      error_var = error_var)
     slopes <- vapply(predictors, function(predictor) {
       # Linear, monotone, and product (interaction) edges carry a disattenuated
       # slope; smooth edges keep the naive slope.
@@ -426,6 +431,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   if (isTRUE(disattenuate) && !constrained) {
     reliability <- association$reliability
     if (is.null(reliability) || all(is.na(reliability))) reliability <- NULL
+    reliability <- .gated_reliability(reliability, association, shared$rows)
   }
 
   core <- .cssem_mediation_core(models, scores, association$structure, x, y,

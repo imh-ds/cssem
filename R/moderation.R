@@ -155,6 +155,8 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
 
   reliability <- if (isTRUE(disattenuate)) association$reliability else NULL
   if (!is.null(reliability) && all(is.na(reliability))) reliability <- NULL
+  if (outcome %in% names(association$full_models))
+    reliability <- .gated_reliability(reliability, association, .equation_rows_of(association, outcome))
   disattenuated <- !is.null(reliability)
   point_model <- if (disattenuated) {
     models <- stats::setNames(vector("list", length(scores)), names(scores))
@@ -292,6 +294,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
 
   reliability <- if (isTRUE(disattenuate)) association$reliability else NULL
   if (!is.null(reliability) && all(is.na(reliability))) reliability <- NULL
+  reliability <- .gated_reliability(reliability, association, shared$rows)
   path_constructs <- unique(c(unlist(paths, use.names = FALSE), moderator))
   min_reliability <- if (is.null(reliability)) NA_real_ else {
     values <- reliability[intersect(path_constructs, names(reliability))]

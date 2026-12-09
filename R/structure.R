@@ -729,7 +729,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # outcome inflates residual variance but does not bias the slope, so only
 # predictor reliabilities enter. Returns naive (uncorrected) and corrected slopes.
 .eiv_coefficients <- function(scores, outcome, predictors, reliability, weights = NULL, posterior_var = NULL,
-                              reliability_floor = 0.15, condition_ratio = 0.10) {
+                              reliability_floor = 0.15, condition_ratio = 0.10, error_var = NULL) {
   interaction <- vapply(predictors, .is_interaction, logical(1))
   X <- .predictor_matrix(scores, predictors); y <- scores[[outcome]]
   w <- if (is.null(weights)) rep(1, nrow(X)) else weights
@@ -771,6 +771,20 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     rel_w <- signal / (signal + error)
     rel <- ifelse(is.finite(rel_w), rel_w, rel)
   }
+  # On a subset of the rows a construct was scored on (a gated equation), the
+  # score's error variance is the one it has in its own population, while its
+  # total variance is the subset's: selection on the latent state changes the
+  # second but not the first. Reliability on these rows is then
+  # 1 - error / variance; the signal / (signal + posterior variance) form above
+  # would overstate it, because posterior variances are relative to the
+  # population prior.
+  if (!is.null(error_var)) {
+    e <- unname(error_var[predictors])
+    usable <- !interaction & is.finite(e)
+    if (any(usable)) rel[usable] <- 1 - e[usable] / diag(Szz)[usable]
+  }
+  diagnostic$score_var <- stats::setNames(diag(Szz), predictors)
+  diagnostic$outcome_var <- sum(w * yc^2) / sw
   if (anyNA(rel) || any(!is.finite(rel)) || any(rel <= 0)) {
     diagnostic$message <- "A predictor reliability is unavailable or non-positive; corrected coefficients are omitted."
     return(list(naive = stats::setNames(naive, predictors), corrected = na,
@@ -821,7 +835,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # re-estimates predictor reliability on every resample. Otherwise (interaction
 # models, user-supplied reliabilities, score-only fits) reliability stays fixed.
 .eiv_bootstrap <- function(scores, outcome, predictors, reliability, replicates, seed,
-                           weights = NULL, posterior_var = NULL, level = .95) {
+                           weights = NULL, posterior_var = NULL, level = .95, error_var = NULL) {
   if (replicates < 1L) return(NULL)
   set.seed(seed + 4242L); n <- nrow(scores)
   estimates <- matrix(NA_real_, replicates, length(predictors), dimnames = list(NULL, predictors))
@@ -829,7 +843,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     idx <- sample.int(n, n, replace = TRUE)
     estimates[b, ] <- .eiv_coefficients(scores[idx, , drop = FALSE], outcome, predictors, reliability,
       weights = if (is.null(weights)) NULL else weights[idx],
-      posterior_var = if (is.null(posterior_var)) NULL else posterior_var[idx, , drop = FALSE])$corrected
+      posterior_var = if (is.null(posterior_var)) NULL else posterior_var[idx, , drop = FALSE],
+      error_var = error_var)$corrected
   }
   estimates
 }
@@ -838,7 +853,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # row out, or, above `blocks` rows, one of `blocks` random blocks (a delete-d
 # jackknife), which bounds the cost at large n.
 .eiv_jackknife <- function(scores, outcome, predictors, reliability, seed,
-                           weights = NULL, posterior_var = NULL, blocks = 200L) {
+                           weights = NULL, posterior_var = NULL, blocks = 200L, error_var = NULL) {
   n <- nrow(scores)
   if (n < 3L) return(NULL)
   group <- if (n <= blocks) seq_len(n) else {
@@ -850,7 +865,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     keep <- group != ids[[g]]
     out[g, ] <- .eiv_coefficients(scores[keep, , drop = FALSE], outcome, predictors, reliability,
       weights = if (is.null(weights)) NULL else weights[keep],
-      posterior_var = if (is.null(posterior_var)) NULL else posterior_var[keep, , drop = FALSE])$corrected
+      posterior_var = if (is.null(posterior_var)) NULL else posterior_var[keep, , drop = FALSE],
+      error_var = error_var)$corrected
   }
   out
 }
@@ -935,7 +951,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # by sqrt(rho_a rho_b)), so the rescaling holds for both. It is not defined for
 # product terms, whose latent counterpart is not standardized.
 .corrected_effects <- function(scores, outcome, selected_shapes, reliability, replicates, seed,
-                               weights = NULL, posterior_var = NULL, level = .95, family = NULL) {
+                               weights = NULL, posterior_var = NULL, level = .95, family = NULL,
+                               error_var = NULL) {
   predictors <- names(selected_shapes)
   family <- .structural_family(family)
   if (family$family != "gaussian") {
@@ -953,11 +970,11 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   }
   applicable <- vapply(predictors, function(p) selected_shapes[[p]] %in%
     c("linear", "monotone_increasing", "monotone_decreasing", "product"), logical(1))
-  fit <- .eiv_coefficients(scores, outcome, predictors, reliability, weights, posterior_var)
+  fit <- .eiv_coefficients(scores, outcome, predictors, reliability, weights, posterior_var, error_var = error_var)
   boot <- if (any(applicable)) .eiv_bootstrap(scores, outcome, predictors, reliability, replicates, seed,
-    weights, posterior_var, level) else NULL
+    weights, posterior_var, level, error_var = error_var) else NULL
   jack <- if (!is.null(boot)) .eiv_jackknife(scores, outcome, predictors, reliability, seed,
-    weights, posterior_var) else NULL
+    weights, posterior_var, error_var = error_var) else NULL
   diagnostic <- fit$diagnostics
   outcome_reliability <- if (outcome %in% names(reliability) && is.finite(reliability[[outcome]]) &&
     reliability[[outcome]] > 0) unname(reliability[[outcome]]) else NA_real_
@@ -968,8 +985,16 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       df = if (is.finite(diagnostic$n)) max(1, diagnostic$n - length(predictors) - 1L) else Inf)
     ci <- bca$ci
     predictor_reliability <- if (.is_interaction(p)) prod(reliability[.interaction_terms(p)]) else unname(reliability[[p]])
-    scale_latent <- if (.is_interaction(p) || !is.finite(predictor_reliability) || !is.finite(outcome_reliability))
-      NA_real_ else sqrt(predictor_reliability / outcome_reliability)
+    # The latent standard deviation of a score is sqrt(reliability * variance)
+    # on the rows used. Scores are standardized over the rows each construct
+    # was scored on, so the variances are 1 there and drop out; they matter
+    # when an equation uses fewer rows (a gated equation, or rows dropped as
+    # prior-only).
+    variance_ratio <- if (.is_interaction(p)) NA_real_ else
+      unname(diagnostic$score_var[[p]] / diagnostic$outcome_var)
+    scale_latent <- if (.is_interaction(p) || !is.finite(predictor_reliability) || !is.finite(outcome_reliability) ||
+      !is.finite(variance_ratio) || variance_ratio <= 0)
+      NA_real_ else sqrt(predictor_reliability / outcome_reliability * variance_ratio)
     corrected <- if (applicable[[p]]) unname(fit$corrected[[p]]) else NA_real_
     data.frame(outcome = outcome, predictor = p,
       naive_estimate = if (applicable[[p]]) unname(fit$naive[[p]]) else NA_real_,
@@ -1275,6 +1300,15 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   # Each equation uses the rows on which all of its constructs were asked
   # (gated constructs). Equations without gated constructs use every retained
   # row, exactly as before.
+  # Each construct's error variance on its own retained rows, in score units:
+  # (1 - reliability) * variance. It does not change when an equation uses a
+  # subset selected on the latent state, while the score variance does, so
+  # gated equations re-derive reliability from it.
+  score_error_variance <- vapply(names(reliability_vec), function(nm) {
+    v <- if (nm %in% names(scores)) stats::var(scores[[nm]], na.rm = TRUE) else NA_real_
+    rho <- reliability_vec[[nm]]
+    if (is.finite(v) && is.finite(rho)) (1 - rho) * v else NA_real_
+  }, numeric(1))
   global <- list(scores = scores, folds = folds, fold_sets = fold_sets, posterior_var = posterior_var,
     respondent_weights = respondent_weights, reliability = reliability_vec)
   equation_rows <- list(); equation_population <- list()
@@ -1286,6 +1320,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     rows <- apply(is.finite(as.matrix(global$scores[, equation_constructs, drop = FALSE])), 1L, all)
     equation_rows[[outcome]] <- rows
     equation_population[[outcome]] <- .equation_population(fit$model, equation_constructs)
+    equation_error_var <- NULL
     if (all(rows)) {
       scores <- global$scores; folds <- global$folds; fold_sets <- global$fold_sets
       posterior_var <- global$posterior_var; respondent_weights <- global$respondent_weights
@@ -1299,13 +1334,11 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       posterior_var <- if (is.null(global$posterior_var)) NULL else global$posterior_var[rows, , drop = FALSE]
       respondent_weights <- if (is.null(global$respondent_weights)) NULL else global$respondent_weights[rows]
       reliability_vec <- global$reliability
-      if (!is.null(posterior_var)) for (nm in intersect(setdiff(modeled, overridden), equation_constructs)) {
-        variance <- posterior_var[[nm]]
-        if (!any(is.finite(variance))) next
-        signal <- stats::var(scores[[nm]], na.rm = TRUE)
-        error <- mean(variance, na.rm = TRUE)
-        if (is.finite(signal) && is.finite(error) && signal > 0)
-          reliability_vec[[nm]] <- signal / (signal + error)
+      equation_error_var <- score_error_variance[intersect(equation_constructs, names(score_error_variance))]
+      for (nm in names(equation_error_var)) {
+        v <- stats::var(scores[[nm]], na.rm = TRUE)
+        e <- equation_error_var[[nm]]
+        if (is.finite(v) && is.finite(e) && v > 0) reliability_vec[[nm]] <- 1 - e / v
       }
     }
     family <- .structural_family(response_families[[outcome]])
@@ -1366,7 +1399,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     }
     full_model <- .fit_shape_model(scores, outcome, selected_shapes, family)
     corrected[[outcome]] <- .corrected_effects(scores, outcome, selected_shapes, reliability_vec, eiv_bootstrap, seed,
-      weights = respondent_weights, posterior_var = posterior_var, level = level, family = family)
+      weights = respondent_weights, posterior_var = posterior_var, level = level, family = family,
+      error_var = equation_error_var)
     edge_p <- function(predictor) if (predictor %in% names(adjusted)) unname(adjusted[[predictor]]) else NA_real_
     # The baseline shape of an interaction predictor is "product", not "linear":
     # effect_card() has always said so, and the ledger reading "linear" made the
@@ -1497,7 +1531,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   structure(list(structure = structure, response_families = response_families, fit = fit, candidate_metrics = do.call(rbind, candidates), effects = do.call(rbind, effects),
     contributions = do.call(rbind, contributions), predictions = predictions, specification_gap = do.call(rbind, gaps), full_models = models,
     corrected_effects = corrected_table, numerical_diagnostics = .structural_numerical_diagnostics(corrected_table),
-    reliability = reliability_vec, eiv_bootstrap = eiv_bootstrap,
+    reliability = reliability_vec, score_error_variance = score_error_variance, eiv_bootstrap = eiv_bootstrap,
     respondent_weighting = respondent_weighting, level = level, scores = scores,
     equation_rows = equation_rows, equation_population = unlist(equation_population),
     constraints = constraints, constraint_diagnostics = constraint_diagnostics,

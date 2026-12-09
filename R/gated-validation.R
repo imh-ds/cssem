@@ -43,8 +43,8 @@
 # Population targets for one scenario: standardized slopes (correlations, one
 # predictor per equation) in each path's population. Cached per process.
 .gated_target_cache <- new.env(parent = emptyenv())
-.gated_targets <- function(beta, rho_u, gate_rate, n = 200000L) {
-  key <- paste(beta, rho_u, gate_rate, sep = "_")
+.gated_targets <- function(beta, rho_u, gate_rate, stress = "none", n = 200000L) {
+  key <- paste(beta, rho_u, gate_rate, stress, sep = "_")
   if (!is.null(.gated_target_cache[[key]])) return(.gated_target_cache[[key]])
   .preserve_seed()
   set.seed(20261207L)
@@ -53,8 +53,23 @@
   out <- c(A_B = stats::cor(z$a, z$b), B_Use = stats::cor(z$b, z$gate),
     B_D = stats::cor(z$b[asked], z$d[asked]), D_E = stats::cor(z$d[asked], z$e[asked]),
     D_sd_eligible = stats::sd(z$d[asked]), rate = mean(asked))
+  if (identical(stress, "mar_nonresponse")) {
+    # A person who skips every D item leaves all equations (the whole-row rule),
+    # and that happens more often at high A. The paths that do not involve D are
+    # therefore estimated on the retained population, not on everyone.
+    p <- .gated_mar_probability(z$a, asked)
+    kept <- !(asked & stats::runif(n) < p)
+    out[["A_B"]] <- stats::cor(z$a[kept], z$b[kept])
+    out[["B_Use"]] <- stats::cor(z$b[kept], z$gate[kept])
+  }
   assign(key, out, envir = .gated_target_cache)
   out
+}
+
+# Skip-all probability: .2 on average among the eligible, rising with A.
+.gated_mar_probability <- function(a, asked) {
+  intercept <- stats::uniroot(function(b0) mean(stats::plogis(b0 + .8 * a[asked])) - .2, c(-10, 10))$root
+  stats::plogis(intercept + .8 * a)
 }
 
 .gated_validation_data <- function(n, beta, rho_u, gate_rate, stress = "none", seed, items = 4L, loading = .7) {
@@ -72,8 +87,7 @@
   nonresponse <- rep(FALSE, n)
   if (identical(stress, "mar_nonresponse")) {
     # Probability .2 on average among the eligible, rising with A.
-    intercept <- stats::uniroot(function(b0) mean(stats::plogis(b0 + .8 * z$a[asked])) - .2, c(-10, 10))$root
-    p <- stats::plogis(intercept + .8 * z$a)
+    p <- .gated_mar_probability(z$a, asked)
     nonresponse <- asked & stats::runif(n) < p
     answered[nonresponse] <- FALSE
   }
@@ -183,7 +197,7 @@
   setting <- as.data.frame(job$setting, stringsAsFactors = FALSE)
   generated <- .gated_validation_data(setting$n, setting$beta, setting$rho_u, setting$gate_rate,
     setting$stress, job$seed)
-  targets <- .gated_targets(setting$beta, setting$rho_u, setting$gate_rate)
+  targets <- .gated_targets(setting$beta, setting$rho_u, setting$gate_rate, setting$stress)
   elapsed <- system.time({
     validation_fit <- suppressWarnings(.validation_fit(generated$model, generated$data, job$seed, job$folds,
       job$iterations, job$max_iterations, FALSE))

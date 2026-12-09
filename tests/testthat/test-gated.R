@@ -161,10 +161,13 @@ test_that("the gated equation re-estimates reliability on its own rows", {
   fit <- gate_fit$fit; asked <- gate_fit$data$used == 1L
   association <- associate(fit, specify_structure(D ~ A), structural_repeats = 1L, eiv_bootstrap = 5L,
     shadow_scope = "unrestricted")
-  signal <- stats::var(fit$locked_scores$A[asked])
-  error <- mean(fit$score_posterior_sd$A[asked]^2)
+  # The error variance A has over all its rows stays fixed; the variance on
+  # the asked rows is the subset's.
+  all_rows <- association$reliability[["A"]]
+  error <- (1 - all_rows) * stats::var(fit$locked_scores$A)
+  expect_equal(association$score_error_variance[["A"]], error, tolerance = 1e-8)
   corrected <- association$corrected_effects
-  expect_equal(corrected$predictor_reliability, signal / (signal + error), tolerance = 1e-8)
+  expect_equal(corrected$predictor_reliability, 1 - error / stats::var(fit$locked_scores$A[asked]), tolerance = 1e-8)
   expect_gt(abs(corrected$predictor_reliability - fit$reliability[["A"]]), .005)
   expect_equal(corrected$eiv_n, sum(asked))
 })

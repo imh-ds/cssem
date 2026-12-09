@@ -272,6 +272,13 @@ refused, because within the users it is constant. Indirect effects combine
 paths only within one shared population, and causal estimands refuse gated
 constructs.
 
+One rule is worth knowing. A respondent who was asked a gated block but
+answered none of it leaves every equation, also the ones that do not involve
+that block. If such nonresponse depends on another construct, those equations
+describe the respondents who stayed rather than everyone. `sample_accounting()`
+shows how many rows were set aside and why, so compare it with your sampling
+frame before generalizing.
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

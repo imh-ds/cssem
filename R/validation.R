@@ -53,14 +53,19 @@
   c(ordinal_factor_proxy = factor_proxy, composite_proxy = pls)
 }
 
+# Manifest constructs have no iterative encoder (converged is NA), so only
+# an explicit non-convergence counts, as in fit_states()' own warning.
+.measurement_converged <- function(fit)
+  !any(vapply(fit$measurement_engine, function(x) isFALSE(x$converged), logical(1)))
+
 .validation_fit <- function(model, data, seed, folds, iterations, max_iterations, diagnostics) {
   model$folds <- folds
   fit <- .fit_states_quiet(model, data, seed = seed, iterations = iterations, diagnostics = diagnostics)
-  converged <- all(vapply(fit$measurement_engine, function(x) isTRUE(x$converged), logical(1)))
+  converged <- .measurement_converged(fit)
   attempts <- 1L
   if (!converged && max_iterations > iterations) {
     fit <- .fit_states_quiet(model, data, seed = seed, iterations = max_iterations, diagnostics = diagnostics)
-    converged <- all(vapply(fit$measurement_engine, function(x) isTRUE(x$converged), logical(1)))
+    converged <- .measurement_converged(fit)
     attempts <- 2L
   }
   list(fit = fit, converged = converged, attempts = attempts)

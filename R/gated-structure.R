@@ -83,3 +83,15 @@
     n_used = vapply(gated, function(o) sum(.equation_rows_of(association, o)), integer(1)),
     stringsAsFactors = FALSE, row.names = NULL)
 }
+
+# Attach each construct's error variance to a reliability vector when the
+# scores are restricted to a gated population (a strict subset of the
+# association's rows); .corrected_models() then re-derives reliability on
+# those rows. Selection on a latent state shrinks the score variance but not
+# its error variance, so the association-level reliability would overstate it.
+.gated_reliability <- function(reliability, association, rows) {
+  if (is.null(reliability) || is.null(rows) || all(rows) || is.null(association$score_error_variance))
+    return(reliability)
+  attr(reliability, "error_var") <- association$score_error_variance
+  reliability
+}
