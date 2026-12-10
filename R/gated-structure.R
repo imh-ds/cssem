@@ -99,6 +99,19 @@
   invisible(association)
 }
 
+# Features that refit equations as straight lines, or report effects on the
+# outcome's own scale, have not been built for an interaction on a categorical
+# outcome.
+.refuse_categorical_interaction <- function(association, what, outcomes = names(association$full_models)) {
+  for (outcome in intersect(outcomes, names(association$full_models))) {
+    if (.structural_family(association$response_families[[outcome]])$family != "gaussian" &&
+        any(.is_interaction_vec(names(association$full_models[[outcome]]$shapes))))
+      stop(sprintf("%s does not support interactions on the categorical outcome '%s'; use marginal_contrast() or plot_data(type = \"curve\", at = ...).",
+        what, outcome), call. = FALSE)
+  }
+  invisible(association)
+}
+
 # Mark scores with the cluster of each row so the bootstrap in the mediation and
 # moderation functions resamples whole clusters (NULL clusters: plain rows).
 .tag_clusters <- function(scores, association, rows = NULL) {

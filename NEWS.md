@@ -1,3 +1,18 @@
+# cssem (development)
+
+## Interactions on categorical outcomes (2026-12-10)
+
+* `associate()` now accepts `A:B` interactions on binary and ordinal outcomes,
+  with main effects declared by `linear()`. The coefficients are on the
+  (cumulative) log-odds scale and are not corrected for measurement error. No
+  simulation has checked them yet, so treat the results as provisional.
+* `marginal_contrast()`, `predict()` and `plot_data()` work with these models.
+  `conditional_slopes()`, `indirect_effect()`,
+  `conditional_indirect_effect()`, `causal_effect()`,
+  `causal_indirect_effect()` and `group_comparison()` refuse them.
+* Fixed: predicting a single row from an ordinal outcome model no longer
+  fails.
+
 # cssem 0.6.0 (2026-12-09)
 
 ## Survey weights, point estimates (2026-12-09)

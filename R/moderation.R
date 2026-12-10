@@ -148,6 +148,7 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
     eq_rows <- .equation_rows_of(association, outcome)
     scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows)
   }
+  .refuse_categorical_interaction(association, "conditional_slopes()", outcome)
   population <- .equation_population_of(association, outcome)
   model <- association$full_models[[outcome]]
   if (is.null(model)) stop("outcome is not a declared endogenous construct.", call. = FALSE)
@@ -286,6 +287,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
     !is.null(model) && any(vapply(names(model$shapes), function(p) .is_interaction(p) && moderator %in% .interaction_terms(p), logical(1)))
   }, logical(1)))
   if (!moderates) stop("moderator does not appear in any declared interaction term.", call. = FALSE)
+  .refuse_categorical_interaction(association, "conditional_indirect_effect()")
   shared <- .path_population(association, x, y, "conditional_indirect_effect")
   scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
 

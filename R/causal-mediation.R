@@ -188,6 +188,7 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   .refuse_design_weights(association, "causal_indirect_effect()")
   .refuse_level_effects(association, "causal_indirect_effect()")
+  .refuse_categorical_interaction(association, "causal_indirect_effect()")
   .refuse_constrained(association, "causal_indirect_effect")
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)

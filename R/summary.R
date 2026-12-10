@@ -243,9 +243,11 @@ parameter_table.cssem_association <- function(x, ...) {
         "model-based Wald interval from the fitted likelihood" else
           "unavailable (likelihood covariance could not be estimated)"
     }
+    scale_of <- if (grepl(":", row$predictor[[1L]], fixed = TRUE))
+      "product of constituent locked-score units" else "predictor locked-score unit"
     units <- if (categorical && family$family == "binomial")
-      "log-odds per predictor locked-score unit" else if (categorical && family$family == "ordinal")
-      "cumulative log-odds per predictor locked-score unit" else if (grepl(":", row$predictor[[1L]], fixed = TRUE))
+      paste("log-odds per", scale_of) else if (categorical && family$family == "ordinal")
+      paste("cumulative log-odds per", scale_of) else if (grepl(":", row$predictor[[1L]], fixed = TRUE))
       "outcome locked-score units per product of constituent locked-score units" else
       "outcome locked-score units per predictor locked-score unit"
     n_equation <- if (is.null(x$scores)) n else sum(.equation_rows_of(x, row$outcome[[1L]]))

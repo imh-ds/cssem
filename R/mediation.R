@@ -407,6 +407,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
+  .refuse_categorical_interaction(association, "indirect_effect()")
   all_names <- names(scores)
   if (length(x) != 1L || length(y) != 1L || !all(c(x, y) %in% all_names)) stop("x and y must be locked construct names.", call. = FALSE)
   if (identical(x, y)) stop("x and y must differ.", call. = FALSE)
