@@ -44,9 +44,16 @@
 #'   supplied, omitted measurement splits are grouped by unit and explicit
 #'   assignments are checked for cluster leakage. This is a cluster-aware
 #'   resampling contract, not a multilevel SEM estimator.
-#' @param design Optional named design metadata. Survey weights, strata,
-#'   finite-population corrections, replicate weights, and design-based
-#'   standard errors are unsupported and fail explicitly.
+#' @param design Optional named design metadata. `weights` (a column name or
+#'   one value per row, strictly positive; rescaled to mean one) gives survey
+#'   weighted point estimates of the measurement model, scores and linear
+#'   structural paths. Intervals and p-values do not account for the sampling
+#'   design. Weights are refused with higher-order or gated constructs,
+#'   interactions, nonlinear paths, categorical outcomes, constraints,
+#'   within/between effects, mediation, moderation, causal functions and
+#'   `bootstrap_model()`. Strata, finite-population corrections, replicate
+#'   weights and design-based standard errors are unsupported and fail
+#'   explicitly.
 #' @param retain_data Whether to retain the original training frames and raw
 #'   row-aligned cluster labels in the fitted object. Set to `FALSE` to keep
 #'   locked scores and score-only workflows while omitting those raw inputs.
@@ -90,6 +97,9 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     stop("retain_data must be TRUE or FALSE.", call. = FALSE)
   .reject_unsupported_design_fields(design)
   input_data <- data
+  input_weights <- .resolve_design_weights(design, input_data)
+  if (!is.null(input_weights) && (length(model$higher_order) || length(.gated_names(model))))
+    stop("Survey weights do not support higher_order() or gated() constructs yet.", call. = FALSE)
   input_row_ids <- seq_len(nrow(input_data))
   # Skip logic (gated()): rows not asked a gated construct's items are skipped
   # by design. Their answers, if any, are ignored, so neither the encoder nor
@@ -141,6 +151,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     if (!nrow(data)) stop("missing_policy = \"listwise\" removed every row; no observations remain.", call. = FALSE)
     .preflight_stop(check_data(data, model), "Preflight checks failed after listwise missing-data exclusion")
   }
+  weights <- if (is.null(input_weights)) NULL else input_weights[input_row_ids] / mean(input_weights[input_row_ids])
   n <- nrow(data); if (n < model$folds * 4L) warning("Small folds may make construct states unstable.", call. = FALSE)
   if (is.null(resolved_split)) {
     if (is.null(input_cluster_ids)) {
@@ -203,7 +214,8 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       data[spec$indicators], spec$scales, spec$keys)
     for (k in seq_len(model$folds)) {
       train <- data[fold != k, spec$indicators, drop = FALSE]; test <- data[fold == k, spec$indicators, drop = FALSE]
-      enc <- .fit_encoder(train, spec, iterations, category_levels, tolerance, quadrature)
+      enc <- .fit_encoder(train, spec, iterations, category_levels, tolerance, quadrature,
+        weights = if (is.null(weights)) NULL else weights[fold != k])
       if (isTRUE(enc$converged)) fold_converged[[nm]] <- fold_converged[[nm]] + 1L
       posterior <- .encoder_posterior(enc, test)
       if (!is.null(posterior)) {
@@ -220,7 +232,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       if (nrow(im)) metric_list[[paste(nm, k)]] <- cbind(construct = nm, fold = k, im)
     }
     full[[nm]] <- .fit_encoder(data[, spec$indicators, drop = FALSE], spec, iterations,
-      tolerance = tolerance, nodes = quadrature)
+      tolerance = tolerance, nodes = quadrature, weights = weights)
     full_score <- .predict_encoder(full[[nm]], data[, spec$indicators, drop = FALSE])
     asked <- if (is.null(eligibility[[nm]])) rep(TRUE, n) else eligibility[[nm]] %in% TRUE
     stability[nm] <- abs(stats::cor(locked[asked, nm], full_score[asked], use = "complete.obs"))
@@ -320,6 +332,11 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   # used by the errors-in-variables structural correction.
   centers <- apply(locked, 2L, mean, na.rm = TRUE)
   scales_raw <- apply(locked, 2L, .safe_scale)
+  if (!is.null(weights)) for (nm in construct_names) {
+    moments <- .weighted_moments(locked[, nm], weights)
+    centers[[nm]] <- moments[["mean"]]
+    scales_raw[[nm]] <- if (is.finite(moments[["var"]]) && moments[["var"]] > 0) sqrt(moments[["var"]]) else 1
+  }
   # A manifest() covariate with standardize = FALSE keeps its natural units:
   # a no-op center/scale rather than the mean/SD computed above.
   for (nm in construct_names) {
@@ -331,6 +348,11 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     if (isTRUE(spec$manifest)) return(spec$reliability)
     signal <- stats::var(locked[, nm], na.rm = TRUE)
     error <- mean(oof_variance[, nm], na.rm = TRUE)
+    if (!is.null(weights)) {
+      signal <- .weighted_moments(locked[, nm], weights)[["var"]]
+      ok <- is.finite(oof_variance[, nm])
+      error <- stats::weighted.mean(oof_variance[ok, nm], weights[ok])
+    }
     if (!is.finite(signal) || !is.finite(error) || signal <= 0) NA_real_ else signal / (signal + error)
   }, numeric(1))
   # Higher-order states: the model-based reliability assumes the loadings are
@@ -414,6 +436,8 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     # FALSE where it was skipped by design, NA where the gate is unknown
     # (aligned with locked_scores; empty when nothing is gated).
     eligibility = eligibility,
+    # Survey weights (mean one) aligned with locked_scores; NULL when none.
+    design_weights = weights,
     # The standardization applied to the out-of-fold scores, retained so that
     # score_states() can put new records on the same scale as locked_scores.
     score_center = centers, score_scale = scales_raw,

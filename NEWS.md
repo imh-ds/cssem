@@ -1,5 +1,18 @@
 # cssem (development version)
 
+## Survey weights, point estimates (2026-12-09)
+
+* `fit_states(design = list(weights = ))` now fits survey weighted point
+  estimates: weighted measurement M-step, score standardization and
+  reliability, and weighted linear structural paths. Intervals and p-values
+  resample rows (or clusters) with their weights and ignore the sampling
+  design; the association says so and reports the Kish effective sample size.
+  Only linear paths with Gaussian outcomes are supported; the other estimators
+  refuse weighted fits.
+* Fixed: `effect_level = "between"` did not remove the within-cluster
+  covariance carried by cluster means (bias up to +.76 in calibration).
+  It now does.
+
 ## Multilevel interim (2026-12-09)
 
 * `associate(effect_level = "within")` centers each locked score on its

@@ -112,8 +112,10 @@ variation inside clusters and are not mixed with between-cluster
 differences. With clusters, corrected-effect intervals resample whole
 clusters, and \verb{$cluster_structure} reports cluster counts, sizes, and each
 score's intraclass correlation. \code{"between"} regresses cluster means (one
-row per cluster, at least six clusters) with a reliability correction for
-the within-cluster noise left in each mean; it describes differences among
+row per cluster, at least six clusters) and removes from the variances
+and the predictor-outcome covariance the within-cluster share each mean
+carries (within-cluster variance or covariance over the harmonic mean
+cluster size); no interactions; it describes differences among
 clusters, not people. Neither level supports gated constructs.}
 }
 \value{

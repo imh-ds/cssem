@@ -468,6 +468,7 @@ unique_effects <- function(association, outcome = NULL, construct = NULL,
                            units = c("item", "component"), bootstrap = 0L,
                            level = .95, seed = NULL) {
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
+  .refuse_design_weights(association, "unique_effects()")
   if (!is.null(association$constraints) && isTRUE(association$constraints$active))
     stop("unique_effects() does not support constrained associations.", call. = FALSE)
   units <- match.arg(units, several.ok = TRUE)

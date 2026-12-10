@@ -495,7 +495,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   result
 }
 
-.fit_shape_model <- function(data, outcome, shapes, family = NULL) {
+.fit_shape_model <- function(data, outcome, shapes, family = NULL, weights = NULL) {
   family <- .structural_family(family)
   if (family$family != "gaussian") {
     invalid <- names(shapes)[vapply(shapes, function(shape) !identical(shape, "linear"), logical(1))]
@@ -545,7 +545,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   }
   design <- if (length(blocks)) cbind(`(Intercept)` = 1, do.call(cbind, blocks)) else matrix(1, nrow(data), 1L)
   coefficient <- if (length(constrained)) .projected_least_squares(design, data[[outcome]], constrained, directions) else
-    drop(solve(crossprod(design) + diag(1e-8, ncol(design)), crossprod(design, data[[outcome]])))
+    if (is.null(weights)) drop(solve(crossprod(design) + diag(1e-8, ncol(design)), crossprod(design, data[[outcome]]))) else
+      drop(solve(crossprod(design * weights, design) + diag(1e-8, ncol(design)), crossprod(design * weights, data[[outcome]])))
   maps <- list(); start <- 2L
   for (predictor in predictors) {
     width <- ncol(blocks[[predictor]]); maps[[predictor]] <- start:(start + width - 1L); start <- start + width
@@ -592,7 +593,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   c(rmse = sqrt(mean((observed[keep] - predicted[keep])^2)), r_squared = 1 - sse / sst)
 }
 
-.cv_shape_candidate <- function(scores, outcome, shapes, fold_sets, family = NULL) {
+.cv_shape_candidate <- function(scores, outcome, shapes, fold_sets, family = NULL, weights = NULL) {
   family <- .structural_family(family)
   predictions <- vector("list", length(fold_sets)); losses <- numeric()
   probabilities <- if (family$family == "gaussian") NULL else vector("list", length(fold_sets))
@@ -603,7 +604,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       dimnames = list(NULL, as.character(levels)))
     for (fold in sort(unique(folds))) {
       train <- scores[folds != fold, , drop = FALSE]; test <- scores[folds == fold, , drop = FALSE]
-      model <- .fit_shape_model(train, outcome, shapes, family)
+      model <- .fit_shape_model(train, outcome, shapes, family,
+        weights = if (is.null(weights)) NULL else weights[folds != fold])
       prediction[folds == fold] <- .predict_shape_model(model, test)
       if (family$family != "gaussian") probability[folds == fold, ] <- .predict_shape_model(model, test, "probability")
     }
@@ -729,7 +731,8 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # outcome inflates residual variance but does not bias the slope, so only
 # predictor reliabilities enter. Returns naive (uncorrected) and corrected slopes.
 .eiv_coefficients <- function(scores, outcome, predictors, reliability, weights = NULL, posterior_var = NULL,
-                              reliability_floor = 0.15, condition_ratio = 0.10, error_var = NULL) {
+                              reliability_floor = 0.15, condition_ratio = 0.10, error_var = NULL,
+                              cross_cov = NULL) {
   interaction <- vapply(predictors, .is_interaction, logical(1))
   X <- .predictor_matrix(scores, predictors); y <- scores[[outcome]]
   w <- if (is.null(weights)) rep(1, nrow(X)) else weights
@@ -819,7 +822,16 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   diagnostic$correction_strength <- if (requested_strength > 0)
     pmin(pmax(effective_strength / requested_strength, 0), 1) else 0
   diagnostic$reliability_floor_applied <- any(rel < reliability_floor)
-  corrected <- tryCatch(drop(solve(corrected_cov, Szy)), error = function(e) na)
+  # Covariance of each predictor's score with the outcome's that is not signal
+  # (for cluster means: the within-cluster covariance divided by the cluster
+  # size), removed from the cross-product alongside the variance correction.
+  Szy_corrected <- Szy
+  if (!is.null(cross_cov)) {
+    cc <- unname(cross_cov[predictors])
+    if (!all(is.finite(cc))) stop("cross_cov must be named by every predictor.", call. = FALSE)
+    Szy_corrected <- Szy - cc
+  }
+  corrected <- tryCatch(drop(solve(corrected_cov, Szy_corrected)), error = function(e) na)
   stable <- all(rel >= reliability_floor) && shrink >= 1 - 1e-6
   diagnostic$stable <- stable
   diagnostic$message <- if (stable) "Full errors-in-variables correction was numerically stable." else
@@ -836,7 +848,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # models, user-supplied reliabilities, score-only fits) reliability stays fixed.
 .eiv_bootstrap <- function(scores, outcome, predictors, reliability, replicates, seed,
                            weights = NULL, posterior_var = NULL, level = .95, error_var = NULL,
-                           groups = NULL) {
+                           groups = NULL, cross_cov = NULL) {
   if (replicates < 1L) return(NULL)
   set.seed(seed + 4242L); n <- nrow(scores)
   estimates <- matrix(NA_real_, replicates, length(predictors), dimnames = list(NULL, predictors))
@@ -849,7 +861,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     estimates[b, ] <- .eiv_coefficients(scores[idx, , drop = FALSE], outcome, predictors, reliability,
       weights = if (is.null(weights)) NULL else weights[idx],
       posterior_var = if (is.null(posterior_var)) NULL else posterior_var[idx, , drop = FALSE],
-      error_var = error_var)$corrected
+      error_var = error_var, cross_cov = cross_cov)$corrected
   }
   estimates
 }
@@ -859,7 +871,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # jackknife), which bounds the cost at large n.
 .eiv_jackknife <- function(scores, outcome, predictors, reliability, seed,
                            weights = NULL, posterior_var = NULL, blocks = 200L, error_var = NULL,
-                           groups = NULL) {
+                           groups = NULL, cross_cov = NULL) {
   n <- nrow(scores)
   if (n < 3L) return(NULL)
   group <- if (!is.null(groups)) {
@@ -881,7 +893,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     out[g, ] <- .eiv_coefficients(scores[keep, , drop = FALSE], outcome, predictors, reliability,
       weights = if (is.null(weights)) NULL else weights[keep],
       posterior_var = if (is.null(posterior_var)) NULL else posterior_var[keep, , drop = FALSE],
-      error_var = error_var)$corrected
+      error_var = error_var, cross_cov = cross_cov)$corrected
   }
   out
 }
@@ -988,7 +1000,7 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # product terms, whose latent counterpart is not standardized.
 .corrected_effects <- function(scores, outcome, selected_shapes, reliability, replicates, seed,
                                weights = NULL, posterior_var = NULL, level = .95, family = NULL,
-                               error_var = NULL, groups = NULL) {
+                               error_var = NULL, groups = NULL, cross_cov = NULL) {
   predictors <- names(selected_shapes)
   family <- .structural_family(family)
   if (family$family != "gaussian") {
@@ -1006,11 +1018,12 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   }
   applicable <- vapply(predictors, function(p) selected_shapes[[p]] %in%
     c("linear", "monotone_increasing", "monotone_decreasing", "product"), logical(1))
-  fit <- .eiv_coefficients(scores, outcome, predictors, reliability, weights, posterior_var, error_var = error_var)
+  fit <- .eiv_coefficients(scores, outcome, predictors, reliability, weights, posterior_var, error_var = error_var,
+    cross_cov = cross_cov)
   boot <- if (any(applicable)) .eiv_bootstrap(scores, outcome, predictors, reliability, replicates, seed,
-    weights, posterior_var, level, error_var = error_var, groups = groups) else NULL
+    weights, posterior_var, level, error_var = error_var, groups = groups, cross_cov = cross_cov) else NULL
   jack <- if (!is.null(boot)) .eiv_jackknife(scores, outcome, predictors, reliability, seed,
-    weights, posterior_var, error_var = error_var, groups = groups) else NULL
+    weights, posterior_var, error_var = error_var, groups = groups, cross_cov = cross_cov) else NULL
   diagnostic <- fit$diagnostics
   outcome_reliability <- if (outcome %in% names(reliability) && is.finite(reliability[[outcome]]) &&
     reliability[[outcome]] > 0) unname(reliability[[outcome]]) else NA_real_
@@ -1147,8 +1160,10 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #'   differences. With clusters, corrected-effect intervals resample whole
 #'   clusters, and `$cluster_structure` reports cluster counts, sizes, and each
 #'   score's intraclass correlation. `"between"` regresses cluster means (one
-#'   row per cluster, at least six clusters) with a reliability correction for
-#'   the within-cluster noise left in each mean; it describes differences among
+#'   row per cluster, at least six clusters) and removes from the variances
+#'   and the predictor-outcome covariance the within-cluster share each mean
+#'   carries (within-cluster variance or covariance over the harmonic mean
+#'   cluster size); no interactions; it describes differences among
 #'   clusters, not people. Neither level supports gated constructs.
 #' @param constraints Optional [cssem_constraint()] declaration. Constraints
 #'   apply only to selected linear locked-score edges; EIV overrides,
@@ -1202,6 +1217,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
                              constraints = NULL, effect_level = c("total", "within", "between")) {
   associate_call <- match.call()
   effect_level <- match.arg(effect_level)
+  design_weights <- if (inherits(fit, "fit_states")) fit$design_weights else NULL
   .preserve_seed()
   if (!inherits(fit, "fit_states")) stop("fit must be a fit_states.", call. = FALSE)
   if (!inherits(structure, "cssem_structure")) stop("structure must be a cssem_structure.", call. = FALSE)
@@ -1232,6 +1248,21 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   spline_df <- unique(as.integer(spline_df))
   if (!length(spline_df) || any(is.na(spline_df)) || any(spline_df < 2L)) stop("spline_df must contain values of at least 2.", call. = FALSE)
   scores <- fit$locked_scores; all_names <- names(scores)
+  if (!is.null(design_weights)) {
+    if (respondent_weighting != "none") stop("Information weighting cannot be combined with survey weights yet.", call. = FALSE)
+    if (effect_level != "total") stop("effect_level other than \"total\" does not support survey weights yet.", call. = FALSE)
+    if (!is.null(constraints) && isTRUE(constraints$active)) stop("Constraints do not support survey weights yet.", call. = FALSE)
+    if (any(vapply(structure$response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))))
+      stop("Categorical structural outcomes do not support survey weights yet.", call. = FALSE)
+    declared_terms <- unlist(lapply(structure$effects, names), use.names = FALSE)
+    if (any(vapply(declared_terms, .is_interaction, logical(1))))
+      stop("Interactions do not support survey weights yet.", call. = FALSE)
+    # Survey weights support linear paths only: every edge is fixed linear.
+    if (!is.null(fixed_shapes) && any(unlist(lapply(fixed_shapes, function(x) vapply(x, function(s)
+      !identical(if (inherits(s, "cssem_effect")) s$shape else s, "linear"), logical(1))))))
+      stop("Survey weights support linear paths only.", call. = FALSE)
+    fixed_shapes <- lapply(structure$effects, function(x) stats::setNames(rep("linear", length(x)), names(x)))
+  }
   response_families <- structure$response_families
   if (is.null(response_families)) {
     response_families <- lapply(names(structure$effects), function(x) structural_outcome("gaussian"))
@@ -1329,11 +1360,23 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
         if (!any(is.finite(variance))) next
         signal <- stats::var(scores[[nm]], na.rm = TRUE)
         error <- mean(variance, na.rm = TRUE)
+        if (!is.null(design_weights)) {
+          w <- if (length(design_weights) == length(score_complete)) design_weights[score_complete] else design_weights
+          signal <- .weighted_moments(scores[[nm]], w)[["var"]]
+          ok <- is.finite(variance)
+          error <- stats::weighted.mean(variance[ok], w[ok])
+        }
         if (is.finite(signal) && is.finite(error) && signal > 0)
           reliability_vec[[nm]] <- signal / (signal + error)
       }
     }
   }
+  shape_weights <- NULL
+  if (!is.null(design_weights)) {
+    respondent_weights <- if (length(design_weights) == length(score_complete)) design_weights[score_complete] else design_weights
+    shape_weights <- respondent_weights
+  }
+  respondent_weights_all <- shape_weights
   shadow_scope <- match.arg(shadow_scope); scopes <- if (shadow_scope == "both") c("temporal", "unrestricted") else shadow_scope
   temporal_order <- if ("temporal" %in% scopes) .structural_temporal_order(structure, all_names, fit$model) else NULL
   folds <- if (is.null(folds)) fit$folds else as.integer(folds)
@@ -1409,6 +1452,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       stop("Constraints are not supported with effect_level = \"between\".", call. = FALSE)
     if (any(vapply(response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))))
       stop("effect_level = \"between\" supports Gaussian structural outcomes only.", call. = FALSE)
+    if (any(vapply(predictor_names, .is_interaction, logical(1))))
+      stop("effect_level = \"between\" does not support interaction predictors.", call. = FALSE)
     key <- as.character(cluster_rows); units <- unique(key); k <- length(units)
     sizes <- as.numeric(table(factor(key, levels = units)))
     if (k < 6L) stop("effect_level = \"between\" needs at least six clusters.", call. = FALSE)
@@ -1417,6 +1462,9 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     unit_folds <- folds[unit_first]
     if (length(unique(unit_folds)) < 2L) stop("Clusters fall in fewer than two validation folds.", call. = FALSE)
     between <- scores[unit_first, , drop = FALSE]
+    numeric_names <- names(scores)[vapply(scores, is.numeric, logical(1))]
+    centered_rows <- vapply(numeric_names, function(nm) scores[[nm]] - stats::ave(scores[[nm]], key), numeric(nrow(scores)))
+    between_cross <- crossprod(centered_rows) / max(nrow(scores) - k, 1L) / harmonic_m
     new_reliability <- reliability_vec; new_error <- score_error_variance
     for (nm in names(scores)) {
       if (!is.numeric(scores[[nm]])) next
@@ -1472,7 +1520,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     if (!is.null(fixed_shapes)) {
       selected_shapes <- fixed_shapes[[outcome]]
       baseline_shapes <- selected_shapes
-      baseline <- .cv_shape_candidate(scores, outcome, selected_shapes, fold_sets, family)
+      baseline <- .cv_shape_candidate(scores, outcome, selected_shapes, fold_sets, family, shape_weights)
       nonlinear <- list(); candidate_meta <- list(); candidate_keys <- character()
       frequency <- improvement <- improvement_se <- shape_p <- adjusted <- numeric()
       flagged <- winner <- NA_character_; relative_gain <- NA_real_; select_nonlinear <- FALSE
@@ -1523,10 +1571,12 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     selected_shapes <- if (select_nonlinear) candidate_meta[[winner]]$shapes else baseline_shapes
     selected <- if (select_nonlinear) nonlinear[[winner]] else baseline
     }
-    full_model <- .fit_shape_model(scores, outcome, selected_shapes, family)
+    full_model <- .fit_shape_model(scores, outcome, selected_shapes, family, weights = shape_weights)
     corrected[[outcome]] <- .corrected_effects(scores, outcome, selected_shapes, reliability_vec, eiv_bootstrap, seed,
       weights = respondent_weights, posterior_var = posterior_var, level = level, family = family,
-      error_var = equation_error_var, groups = if (is.null(cluster_rows)) NULL else cluster_rows[rows])
+      error_var = equation_error_var, groups = if (is.null(cluster_rows)) NULL else cluster_rows[rows],
+      cross_cov = if (identical(effect_level, "between") && !any(.is_interaction_vec(names(selected_shapes))))
+        stats::setNames(between_cross[names(selected_shapes), outcome], names(selected_shapes)) else NULL)
     edge_p <- function(predictor) if (predictor %in% names(adjusted)) unname(adjusted[[predictor]]) else NA_real_
     # The baseline shape of an interaction predictor is "product", not "linear":
     # effect_card() has always said so, and the ledger reading "linear" made the
@@ -1553,7 +1603,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     candidates[[outcome]] <- do.call(rbind, candidate_rows)
     for (predictor in predictors) {
       dropped_shapes <- selected_shapes[setdiff(names(selected_shapes), predictor)]
-      dropped <- .cv_shape_candidate(scores, outcome, dropped_shapes, fold_sets, family)
+      dropped <- .cv_shape_candidate(scores, outcome, dropped_shapes, fold_sets, family, shape_weights)
       difference <- dropped$fold_mse - selected$fold_mse
       contributions[[paste(outcome, predictor, sep = "::")]] <- data.frame(outcome = outcome, predictor = predictor,
         edge_drop_mse_increase = mean(difference), edge_drop_mse_se = stats::sd(difference) / sqrt(length(difference)), stringsAsFactors = FALSE)
@@ -1659,6 +1709,11 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     contributions = do.call(rbind, contributions), predictions = predictions, specification_gap = do.call(rbind, gaps), full_models = models,
     corrected_effects = corrected_table, numerical_diagnostics = .structural_numerical_diagnostics(corrected_table),
     reliability = reliability_vec, score_error_variance = score_error_variance, eiv_bootstrap = eiv_bootstrap,
+    design_note = if (is.null(design_weights)) NULL else paste(
+      "Point estimates use survey weights. Intervals and p-values resample rows (or clusters) with their weights",
+      "and ignore strata and the sampling design, so do not read them as design-based.",
+      sprintf("Kish effective sample size %.0f of %d rows.", sum(respondent_weights_all)^2 / sum(respondent_weights_all^2),
+        length(respondent_weights_all))),
     effect_level = effect_level, cluster_structure = cluster_structure, cluster_rows = cluster_rows,
     respondent_weighting = respondent_weighting, level = level, scores = scores,
     equation_rows = equation_rows, equation_population = unlist(equation_population),
@@ -1737,5 +1792,8 @@ specification_gap <- function(association, scope = NULL) {
 print.cssem_association <- function(x, ...) {
   cat("CS-SEM associational fit:", length(x$full_models), "declared outcome(s); causal interpretation disabled\n")
   .print_gated_populations(x)
+  if (!is.null(x$design_note)) writeLines(strwrap(paste(x$design_note, collapse = " ")))
   invisible(x)
 }
+
+.is_interaction_vec <- function(x) vapply(x, .is_interaction, logical(1))

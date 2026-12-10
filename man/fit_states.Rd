@@ -68,9 +68,16 @@ supplied, omitted measurement splits are grouped by unit and explicit
 assignments are checked for cluster leakage. This is a cluster-aware
 resampling contract, not a multilevel SEM estimator.}
 
-\item{design}{Optional named design metadata. Survey weights, strata,
-finite-population corrections, replicate weights, and design-based
-standard errors are unsupported and fail explicitly.}
+\item{design}{Optional named design metadata. \code{weights} (a column name or
+one value per row, strictly positive; rescaled to mean one) gives survey
+weighted point estimates of the measurement model, scores and linear
+structural paths. Intervals and p-values do not account for the sampling
+design. Weights are refused with higher-order or gated constructs,
+interactions, nonlinear paths, categorical outcomes, constraints,
+within/between effects, mediation, moderation, causal functions and
+\code{bootstrap_model()}. Strata, finite-population corrections, replicate
+weights and design-based standard errors are unsupported and fail
+explicitly.}
 
 \item{retain_data}{Whether to retain the original training frames and raw
 row-aligned cluster labels in the fitted object. Set to \code{FALSE} to keep

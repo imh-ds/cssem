@@ -92,6 +92,9 @@
 # Mark scores with the cluster of each row so the bootstrap in the mediation and
 # moderation functions resamples whole clusters (NULL clusters: plain rows).
 .tag_clusters <- function(scores, association, rows = NULL) {
+  .refuse_design_weights(association, "Indirect and moderated effect estimation")
+  if (identical(association$effect_level, "between"))
+    stop("Indirect and moderated effects are not supported for effect_level = \"between\" associations; use \"within\" or \"total\".", call. = FALSE)
   groups <- association$cluster_rows
   if (is.null(groups)) return(scores)
   if (!is.null(rows) && length(groups) == length(rows)) groups <- groups[rows]
