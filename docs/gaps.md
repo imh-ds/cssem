@@ -108,6 +108,7 @@ or errors. One test is skipped: the PSOCK worker test, because the installed
 | G14 | The mediation audit checked only the treatment–outcome backdoor. A declared but unadjusted mediator–outcome confounder (`U -> M`, `U -> Y`) still gave a causal-admissible design and a `causal_under_assumptions` label (indirect 0.44 vs true 0.20). | Each mediator on a causal treatment-to-outcome path must be d-separated from the outcome given the treatment, the adjustment set, and upstream mediators (`mediator_outcome_backdoor` check). | `88501c3` |
 | G5 | Fit-level reliability averaged over prior-only rows. `associate()` passed that deflated value (0.71 vs 0.84 with 60 prior-only rows) to the mediation, causal, and moderation corrections, which over-corrected. | Association reliability is re-estimated from the retained rows' posterior variances. It equals the fit-level value when no rows are excluded. | `19661d1` |
 | G5 | `associate()` drops a row from every outcome when any declared construct is incomplete. The per-outcome ledger then reported `missing_score` for outcomes whose own constructs were observed, so exclusions are joint rather than per-outcome as described in G5. | Those rows now carry the reason `other_declared_construct_incomplete`. | `2d3a905` |
+| G5 | Decision (owner, 2026-12-08): the whole-row rule stays. A respondent who skips every item of a construct asked of them leaves all equations, so when that nonresponse depends on another construct the equations without it describe the retained respondents (about .03 off the full-population slope in the validation's nonresponse cell). | Documented in NEWS and the tutorial; the validation scores that cell's A→B and B→Use against the retained population. | uncommitted |
 | G10 | `compare_models()` built its score-basis fingerprint from every structural node, so competing theories for one outcome with different predictors were rejected. A character `alignment` renamed outcomes but kept fingerprints built from the old names. | Target and score-basis identities cover the compared outcomes' indicators and scales only, and are rebuilt when an alignment renames outcomes. | `edad0bf` |
 | G10 | `compare_outer()` reported a 95% partition-bootstrap interval over overlapping outer partitions, contradicting the G6/G15 finding that no calibrated interval exists for outer metrics. | The interval is labelled `interval_status = "descriptive_uncalibrated"` and documented as such. | `edad0bf`, `4a55011` |
 | G10 | `contrast()` bootstraps resampled every fitted row and dropped the sample ledger. Rows the point association excluded re-entered every replicate (400 draw rows vs 340 point rows). | Bootstraps resample the association's retained rows. | `200a31e` |
@@ -380,6 +381,21 @@ imputed or pooled into observed-information counts.
 
 **Tracking commits:** `311ec2d`, `8cb4304`, `d9d370b`, `e5f4ff8`.
 
+**Extension, gated constructs for skip logic (2026-12-08):** a construct asked
+only of some respondents was previously either treated as nonresponse (scores
+at the prior mean for skipped rows, which lowered its reliability and
+stretched its scale) or required splitting the data by hand. `gated()` in
+[model.R](../R/model.R) declares the condition; skipped rows have their own
+ledger status, and `associate()` fits each equation on its own population
+([gated-structure.R](../R/gated-structure.R) carries the downstream rules for
+mediation, moderation, causal, prediction, and reporting functions). The
+estimand is the effect among the eligible: it is not a model of what skipped
+respondents would have answered, which is what FIML comparators estimate. The
+validation harness (`gated_manifest()`, `validate_gated()`, and
+`.github/workflows/gated-sim.yaml`) gates bias below .03 and coverage and type I
+error within two Monte Carlo standard errors in cells without an unmeasured
+cause shared by the gate and the outcome. Validation (run 48255601605, 200 replications per cell): bias is at most .025 in every gated cell (B to D at most about .01) and type I error is .045 to .055. 12 of 30 gated cells pass the release gate and 6 fail on coverage, kept as is by the owner: five are over-coverage (.985 to .990) on A to B or B to Use, paths the gate does not touch, where intervals are slightly conservative; one is D to E at .90 (Monte Carlo SE .021) with beta 0 in the gated-predictor cell. The 12 cells with an unmeasured shared cause are reported, not gated. Design: Relay task CSEM-32.
+
 ### [x] G6. Measurement split control and honest outer validation
 
 **Evidence/gap:** [fit_states()](../R/fit.R#L40) randomly assigns folds from the
@@ -579,12 +595,23 @@ unit-level ledgers through measurement,
 association, and derived-effect results. Unsupported survey weights, strata,
 finite-population corrections, replicate weights, and design-based standard
 errors fail with an explicit message; `respondent_weighting = "information"`
-remains posterior-information weighting.
+remains posterior-information weighting. (Since 0.6.0, plain `weights` are
+accepted for point estimates of linear Gaussian paths; the rest still fail.)
 
 This closes the P2 cluster-aware workflow only. The implementation does not
 estimate within/between latent states, longitudinal alignment, growth or random
 effects, multilevel likelihoods, or survey-design standard errors. Those P3
 estimands require the separate design listed below.
+
+**Interim within/between effects (2026-12-09, experimental):**
+`associate(effect_level = "within" | "between")` decomposes the locked scores
+by cluster means. This is not multilevel SEM. Calibration run 48439607852 (200
+replications per cell) passed 23 of 24 within cells and 14 of 16 gated between
+cells. Open limits, all with 5 rows per cluster: between bias -.059 (150
+clusters, ICC .1) and -.070 with coverage .887 (60 clusters, ICC .1); within
+bias -.036 (30 clusters, ICC .3). Between effects at 30 clusters are not gated
+and are often too imprecise to use. Random slopes, cluster-level predictors,
+longitudinal models and between-level mediation or moderation remain P3.
 
 **Tracking commits:** `16d38f2`, `e0cbd83`, `1bf4727`, `2118ff5`, `5556996`.
 
@@ -1103,6 +1130,60 @@ better than changing CS-SEM's core method.
 **Acceptance:** every new class has independent recovery/coverage evidence and
 clear object typing; unsupported structures are rejected explicitly. Do not
 present manually reusing scores as a validated higher-order latent model.
+
+**Progress, G16a higher-order constructs (2026-12-06):** reflective
+two-level higher-order constructs are implemented through `higher_order()` in
+[higher-order.R](../R/higher-order.R). The block is estimated jointly by
+marginal likelihood with nested one-dimensional quadrature (not by reusing
+scores). It is integrated with cross-fitting, scoring, reliability, missing-data
+accounting, measurement parameters, provenance, and the lavaan comparators.
+Structural rules reject edges or paths between a higher-order construct and its
+own components and their joint use as predictors of one outcome, with stable
+preflight codes; the causal functions refuse such combinations. A local fit
+diagnostic (`fit$higher_order_local_fit`) compares the implied component
+correlations with saturated pairwise estimates. The validation harness
+(`higher_order_manifest()`, `validate_higher_order()`, and
+`.github/workflows/higher-order-sim.yaml`) covers loading, state, and reliability
+recovery, corrected-path coverage and type I error, misspecification
+detection, and two-stage and lavaan comparators. The first run (GitHub Actions
+47759920143) passed 34 of 54 correctly specified cells against provisional
+thresholds: the structural effect was sound, but a .9 loading was
+underestimated in mixed blocks, the higher-order reliability was overstated
+for weak blocks at small n, and the local fit diagnostic raised false flags at
+n = 200 and could not be tested for detection (its misspecifications misfit by
+at most .055). The estimator, reliability, diagnostic, and harness (a
+two-factor detection scenario) were revised in response, and the corrected
+interval became BCa-shaped with at least t * SE width. The third run
+(48018920351) passed 45 of 54 cells: the structural effect is unbiased at every
+n and a second factor is flagged in 99-100% of replications. G16a is closed
+with documented small-sample limits (n = 200 with weak or mixed loadings:
+coverage .905-.925, a .9 loading about .06 low; conservative intervals at
+n = 500 with strong loadings and a nonzero effect). Formative or composite constructs, cross-loadings,
+correlated item errors, multiple nonlinear terms, and feedback models remain
+open. Design: decisions 006 and 007 in Relay (task CSEM-28).
+
+**Progress, unique effects of items and components (2026-12-07):**
+`unique_effects()` in [unique-effects.R](../R/unique-effects.R) tests whether an
+item or a higher-order component relates to an outcome beyond its construct,
+which answers the "item as both indicator and predictor" request without a
+cross-loading model. The item residual is the leave-one-item-out predictive
+residual under the fold's refitted encoder, and the component term is the
+specific-factor posterior mean from the joint higher-order posterior. Each
+block reports an identified omnibus test and one-at-a-time unit rows; the docs
+state that unit rows are not jointly identified. Results feed
+`parameter_table()`, `plot()`, and `evidence_report()`. The validation harness
+(`unique_effects_manifest()`, `validate_unique_effects()`, and
+`.github/workflows/unique-effects-sim.yaml`) covers item and familywise type I
+error, power, omnibus calibration, sibling artifacts, the multidimensionality
+flag, component coverage, and naive sum-score, two-stage, and lavaan
+comparators. The first run (200 replications per cell) kept unit-level type I
+error in range in every null item cell; its omnibus row, then referred to
+chi-square, rejected .066 at n = 300, so the omnibus p-value is now a
+restricted wild bootstrap (.055 over 3,200 null tests at n = 300 in a
+diagnostic run). The second run (48018925760), with the fixed higher-order
+estimator, passed all 41 gated cells against gates of plus or minus two Monte
+Carlo standard errors.
+Design: Relay task CSEM-29.
 
 ## Features that should not be copied mechanically
 

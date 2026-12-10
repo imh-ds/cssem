@@ -50,7 +50,7 @@
   naive_index <- rep(NA_real_, replicates); dis_index <- rep(NA_real_, replicates)
   set.seed(seed + 707L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     spread <- .safe_scale(resampled[[moderator]])
     nc <- .moderated_conditional(refit, resampled, order, x, y, paths, moderator, levels, delta)
@@ -100,7 +100,7 @@
   n <- nrow(scores); main <- rep(NA_real_, replicates); interaction <- rep(NA_real_, replicates)
   set.seed(seed + 606L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     use <- if (disattenuate && !is.null(reliability)) .corrected_models(refit, resampled, reliability)$models else refit
     main[b] <- .model_slope(use[[outcome]], predictor); interaction[b] <- .model_slope(use[[outcome]], interaction_name)
@@ -142,6 +142,13 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
   if (!all(c(outcome, predictor, moderator) %in% names(scores))) stop("outcome, predictor, and moderator must be locked construct names.", call. = FALSE)
+  # A gated outcome's equation, its moderator values and bootstrap use only its
+  # eligible rows.
+  if (outcome %in% names(association$full_models)) {
+    eq_rows <- .equation_rows_of(association, outcome)
+    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows)
+  }
+  population <- .equation_population_of(association, outcome)
   model <- association$full_models[[outcome]]
   if (is.null(model)) stop("outcome is not a declared endogenous construct.", call. = FALSE)
   interaction_name <- .find_interaction(model, predictor, moderator)
@@ -151,6 +158,8 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
 
   reliability <- if (isTRUE(disattenuate)) association$reliability else NULL
   if (!is.null(reliability) && all(is.na(reliability))) reliability <- NULL
+  if (outcome %in% names(association$full_models))
+    reliability <- .gated_reliability(reliability, association, .equation_rows_of(association, outcome))
   disattenuated <- !is.null(reliability)
   point_model <- if (disattenuated) {
     models <- stats::setNames(vector("list", length(scores)), names(scores))
@@ -189,7 +198,7 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   }
 
   result <- structure(list(association = association, outcome = outcome, predictor = predictor, moderator = moderator, levels = levels,
-    slopes = slopes, interaction = interaction, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
+    slopes = slopes, interaction = interaction, population = population, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
     johnson_neyman = jn, status = "associational"), class = "conditional_slopes")
   result$provenance_record <- .cssem_provenance_association_result("conditional_slopes", slopes_call,
     settings = list(outcome = outcome, predictor = predictor, moderator = moderator,
@@ -277,15 +286,18 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
     !is.null(model) && any(vapply(names(model$shapes), function(p) .is_interaction(p) && moderator %in% .interaction_terms(p), logical(1)))
   }, logical(1)))
   if (!moderates) stop("moderator does not appear in any declared interaction term.", call. = FALSE)
+  shared <- .path_population(association, x, y, "conditional_indirect_effect")
+  scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
-  order <- .resolve_temporal_order(association$structure, all_names)
+  order <- .structural_temporal_order(association$structure, all_names, association$fit$model)
   paths <- .structure_paths(association$structure, x, y)
   if (!length(Filter(function(path) length(path) > 2L, paths))) stop("No mediating path connects x to y.", call. = FALSE)
 
   reliability <- if (isTRUE(disattenuate)) association$reliability else NULL
   if (!is.null(reliability) && all(is.na(reliability))) reliability <- NULL
+  reliability <- .gated_reliability(reliability, association, shared$rows)
   path_constructs <- unique(c(unlist(paths, use.names = FALSE), moderator))
   min_reliability <- if (is.null(reliability)) NA_real_ else {
     values <- reliability[intersect(path_constructs, names(reliability))]
@@ -327,7 +339,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
   )
 
   result <- structure(list(association = association, x = x, y = y, moderator = moderator, levels = levels, conditional = conditional, index = index,
-    n = nrow(scores), disattenuated = disattenuated, bootstrap = eiv_bootstrap,
+    n = nrow(scores), population = shared$population, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
     min_reliability = min_reliability, status = "associational"), class = "conditional_indirect_effect")
   result$provenance_record <- .cssem_provenance_association_result("conditional_indirect_effect",
     moderated_mediation_call,

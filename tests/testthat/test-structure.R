@@ -70,6 +70,28 @@ test_that("percentile-bootstrap p-values invert the percentile interval", {
   expect_true(is.na(p(c(NA_real_, NaN))))
 })
 
+test_that("the corrected interval is BCa with at least t * SE width, and p inverts it", {
+  bca <- cssem:::.bca_interval
+  # Symmetric draws centred on the estimate, no acceleration: the percentile
+  # interval, stretched to t * SE when narrower.
+  draws <- c(-rev(seq_len(500)), seq_len(500)) / 100
+  plain <- bca(draws, 0, numeric(), .95, df = 50)
+  half <- max(diff(stats::quantile(draws, c(.025, .975), names = FALSE)) / 2, stats::qt(.975, 50) * stats::sd(draws))
+  expect_equal(plain$ci, c(-half, half))
+  set.seed(2); normal <- stats::rnorm(2000)
+  expect_equal(diff(bca(normal, 0, numeric(), .95, df = 30)$ci) / 2, stats::qt(.975, 30) * stats::sd(normal), tolerance = .02)
+  # The p-value is the level at which the interval's endpoint reaches zero.
+  set.seed(4)
+  draws <- stats::rnorm(999, .4, .2); jack <- stats::rnorm(200, .4, .01) + stats::rexp(200, 50)
+  out <- bca(draws, .38, jack, .95)
+  at_p <- bca(draws, .38, jack, 1 - out$p)
+  expect_equal(at_p$ci[[1L]], 0, tolerance = .02)
+  expect_identical(out$ci[[1L]] > 0, out$p < .05)
+  # Every draw above the estimate: percentile fallback.
+  expect_equal(bca(1:99, 0, numeric(), .9)$ci, stats::quantile(1:99, c(.05, .95), names = FALSE))
+  expect_true(is.na(bca(numeric(), 1, numeric(), .95)$p))
+})
+
 test_that("corrected paths report a bootstrap standard error and p-value", {
   set.seed(31)
   n <- 200
@@ -88,10 +110,15 @@ test_that("corrected paths report a bootstrap standard error and p-value", {
   corrected <- association$corrected_effects
   draws <- cssem:::.eiv_bootstrap(association$scores, "C", c("A", "B"), association$reliability, 199L, 6L)
   expect_equal(corrected$corrected_se, unname(apply(draws, 2L, stats::sd)))
-  expect_equal(corrected$corrected_p, unname(apply(draws, 2L, cssem:::.bootstrap_percentile_p)))
+  jack <- cssem:::.eiv_jackknife(association$scores, "C", c("A", "B"), association$reliability, 6L)
+  bca <- lapply(c("A", "B"), function(p) cssem:::.bca_interval(draws[, p],
+    corrected$corrected_estimate[corrected$predictor == p], jack[, p], .95, df = 200 - 3))
+  expect_equal(corrected$corrected_p, vapply(bca, `[[`, numeric(1), "p"))
+  expect_equal(corrected$corrected_ci_low, vapply(bca, function(x) x$ci[[1L]], numeric(1)))
   # A strong path sits at the floor and its interval excludes zero; the null
   # path's interval and p-value agree that zero is not excluded.
   expect_equal(corrected$corrected_p[corrected$predictor == "A"], 2 / 200)
+  expect_equal(cssem:::.bca_interval(1:199 / 199 + 10, 10.5, numeric(), .95)$p, 2 / 200)
   expect_gt(corrected$corrected_p[corrected$predictor == "B"], .05)
   excludes_zero <- corrected$corrected_ci_low > 0 | corrected$corrected_ci_high < 0
   expect_identical(excludes_zero, corrected$corrected_p < .05)

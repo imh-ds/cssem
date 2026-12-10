@@ -1,4 +1,170 @@
-# cssem (development version)
+# cssem 0.6.0 (2026-12-09)
+
+## Survey weights, point estimates (2026-12-09)
+
+* `fit_states(design = list(weights = ))` now fits survey weighted point
+  estimates: weighted measurement M-step, score standardization and
+  reliability, and weighted linear structural paths. Intervals and p-values
+  resample rows (or clusters) with their weights and ignore the sampling
+  design; the association says so and reports the Kish effective sample size.
+  Only linear paths with Gaussian outcomes are supported; the other estimators
+  refuse weighted fits.
+
+## Unique effects for gated equations (2026-12-09)
+
+* `unique_effects()` now handles outcome equations fitted on a gated
+  population: it uses only that equation's rows, so the effects describe the
+  eligible respondents. This case has not been calibrated by simulation yet.
+  `group_comparison()` still declines gated equations.
+
+## Multilevel interim (2026-12-09)
+
+* `associate(effect_level = "within")` centers each locked score on its
+  cluster mean and corrects for measurement error relative to the
+  within-cluster variance, so effects describe variation inside clusters.
+* `associate(effect_level = "between")` regresses cluster means (one row per
+  cluster, at least six clusters) and corrects for the within-cluster noise
+  left in each mean, using the within-cluster variance divided by the
+  harmonic mean cluster size. It describes differences among clusters. Neither
+  level supports gated constructs, constraints or categorical outcomes.
+* `indirect_effect()` and the moderation functions resample whole clusters in
+  their bootstraps for clustered associations.
+* Calibration (GitHub Actions run 48439607852, 200 replications per cell;
+  30, 60 and 150 clusters of 5 or 20; ICC .1 and .3; null effects, or .4
+  within and -.4 between): 23 of 24 within cells pass and 14 of 16 gated
+  between cells pass (bias below .03, coverage and type I error within two
+  Monte Carlo standard errors). The three failures all have 5 per cluster:
+  between effects at ICC .1 are biased by -.059 at 150 clusters and -.070
+  at 60 clusters (coverage .887), and the within effect at 30 clusters and
+  ICC .3 is biased by -.036.
+* Between effects at 30 clusters (8 cells) are reported but not gated, and
+  some are poor: with 5 per cluster and ICC .1 about a fifth of replications
+  gave no estimate, the null cell had bias -.17, and intervals were about 4
+  wide. Between effects need many clusters and more than a handful of rows
+  in each; only sizes 5 and 20 were tested.
+* With clusters given to `fit_states()`, corrected-effect intervals now
+  resample whole clusters (and the BCa jackknife leaves out whole clusters)
+  instead of single rows; before, they ignored the dependence among rows of
+  a cluster. `associate()` reports `$cluster_structure` (cluster counts,
+  sizes, intraclass correlation of each score).
+
+* `unique_effects()`, `causal_effect()`, `causal_indirect_effect()`,
+  `group_comparison()` and prediction for new records refuse `"within"` and
+  `"between"` associations, whose scores do not line up with individual rows.
+
+## Gated constructs for skip logic (2026-12-08)
+
+* New `gated(items, given = ~ condition)` declares a construct that was asked
+  only when a condition on observed columns holds (for example the items on a
+  product asked only of its users). Rows whose gate is false are skipped by
+  design: they get no score, the sample ledger counts them as `skipped`, apart
+  from nonresponse, and answers on them are ignored with a warning. A row
+  whose gate column is missing is counted as `gate_unknown`. The construct's
+  scale and reliability are set on the rows that were asked.
+* `associate()` fits each equation on the rows where all of its constructs
+  were asked; effect tables carry `population` and `n_used`. A predictor built
+  from the gate column itself is refused, as are equality constraints while
+  gates exist.
+* `indirect_effect()` and the moderation functions combine paths only within
+  one shared population and report it; the causal functions refuse gated
+  constructs; `unique_effects()` and `group_comparison()` decline gated
+  equations; `predict()` returns `not_eligible` or `gate_unknown` rows;
+  `fitted()` and `residuals()` are `NA` outside an equation's rows;
+  `parameter_table()`, `print()`, and `evidence_report()` show each equation's
+  population and rows.
+* New `gated_manifest()` and `validate_gated()` simulate a gated outcome
+  (gate rates .3 to .8, with and without an unmeasured cause shared by the
+  gate and the outcome, a gated predictor, nonresponse among the eligible, and
+  answers despite a false gate) and score bias, coverage, and type I error
+  against each path's population target, the sample ledger, and listwise,
+  lavaan FIML, and pairwise sum-score comparators. In the 200-replication run
+  bias stays at or below .025 (about .01 for the gated outcome's own slope) and
+  type I error is .045 to .055. Six of 30 gated cells miss the coverage window:
+  five are slightly conservative (.985 to .990) on paths the gate does not
+  touch, one is D to E at .90 (Monte Carlo SE .021).
+* A subset equation's reliability and latent standardization now use the
+  construct's error variance, which selection on the latent state does not
+  change. Before, a gate that depends on an earlier construct overstated
+  reliability on the eligible rows and left the gated slope about .04 too
+  high (.08 under nonresponse). The same correction applies to ungated data
+  with prior-only rows. `indirect_effect()` and the moderation functions use
+  it for gated subsets too.
+* Whole-row rule, kept on purpose: a respondent who skips every item of a
+  construct that was asked of them (nonresponse) leaves every equation, also
+  those that do not involve it. When that nonresponse depends on another
+  construct, those equations describe the retained respondents, not everyone,
+  and the validation scores that cell's other paths against the retained
+  population.
+
+## Corrected-path intervals (2026-12-08)
+
+* `associate()`'s corrected interval is now BCa-shaped (jackknife
+  acceleration) and at least t(n - k - 1) times the bootstrap standard error
+  wide, keeping its asymmetry; `corrected_p` inverts that interval. The
+  percentile interval it replaces covered about .93 at n = 200 and .94 at
+  n = 500 in simulation; the new interval covers .937, .943, and .946 at
+  n = 200, 500, and 1000. Corrected intervals and p-values change slightly
+  for every model.
+* For higher-order constructs, `associate()` now uses the reliability that is
+  corrected for loading-estimation noise (it re-estimated the uncorrected value
+  from posterior variances before), which removed a small-sample
+  underestimate of the structural effect.
+
+## Unique effects beyond the construct (2026-12-07)
+
+* New `unique_effects()` tests whether an item, or a component of a
+  higher-order construct, relates to a structural outcome beyond the construct
+  score. Items enter as leave-one-item-out predictive residuals under each
+  fold's refitted encoder; components enter as specific-factor posterior means
+  and also report the latent effect. Each outcome and construct block starts
+  with an `(omnibus)` HC3 Wald row, the identified test that the block adds
+  anything, with a wild-bootstrap p-value; per-unit rows are Holm-adjusted one-at-a-time tests with held-out
+  Delta R^2 and a multidimensionality flag for items. Requires a Gaussian
+  outcome with linear main effects (and `retain_data = TRUE` for items);
+  ineligible cases return rows with reasons.
+* `parameter_table()`, `plot()`, and `evidence_report(unique = )` report unique
+  effects. The refusal of a higher-order construct used with its own component
+  now points to `unique_effects(units = "component")`.
+* New `unique_effects_manifest()` and `validate_unique_effects()` simulate
+  item-specific and component-specific effects and score type I error, power,
+  the omnibus test, sibling artifacts, the multidimensionality flag, component
+  coverage, and naive, two-stage, and lavaan comparators. The second run
+  (GitHub Actions 48018925760, 200 replications per cell) passed all 41 gated
+  cells.
+
+## Higher-order constructs (2026-12-06)
+
+* New `higher_order()` declares a reflective second-order construct from
+  first-order constructs in `specify_measurement()`. The higher-order state and
+  its components are estimated jointly by marginal likelihood, so the
+  components' locked scores, reliabilities, and errors-in-variables corrections
+  come from the same measurement model as the higher-order state. Declaring a
+  block therefore changes its components' scores slightly;
+  `fit$higher_order_diagnostics` reports each loading and the correlation with
+  the items-only score. Two levels only; two-component blocks require
+  `equal_loadings = TRUE`.
+* `fit$higher_order_local_fit` compares each implied component correlation with
+  a saturated pairwise estimate and warns when a residual in an
+  over-identified block exceeds .10 and is beyond sampling error (Bonferroni
+  z test over the block's pairs, with the saturated correlation's standard
+  error). The check is at the component level, so it cannot see an item that
+  cross-loads on another component. `construct_card()` includes it.
+* `associate()` and `check_model()` reject edges or directed paths between a
+  higher-order construct and its own components, and their joint use as
+  predictors of one outcome. `causal_effect()` and `causal_indirect_effect()`
+  refuse such combinations. Components that are not structural nodes no longer
+  need to be listed in `order`.
+* New `higher_order_manifest()` and `validate_higher_order()` simulate
+  second-order data and score loading, state, and reliability recovery,
+  corrected-path coverage and type I error, misspecification detection, and
+  two-stage and lavaan comparators. A first run found a .9 loading
+  underestimated in mixed blocks, an overstated higher-order reliability for
+  weak blocks at small n, and false local-fit flags at n = 200. Loadings are
+  now estimated by an ECME step with a weak (1 - gamma^2) prior, the
+  higher-order reliability is shrunk by the estimation-noise share of its
+  held-out score, and local-fit flags require a significant residual. These
+  changes have not been re-validated, so higher-order constructs are not in
+  `supported_envelope()`.
 
 ## Calibration of corrected-path p-values (2026-11-27)
 

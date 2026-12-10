@@ -259,6 +259,7 @@ bootstrap_model <- function(fit, statistic, reps = 200L, level = .95, seed = 1L,
   bootstrap_call <- match.call()
   .preserve_seed()
   if (!inherits(fit, "fit_states")) stop("fit must be a fit_states object.", call. = FALSE)
+  .refuse_design_weights(fit, "bootstrap_model()")
   if (!is.function(statistic)) stop("statistic must be a function.", call. = FALSE)
   .require_retained_data(fit, "bootstrap_model")
   if (nrow(fit$data) < 2L) stop("fit must retain at least two rows of original data.", call. = FALSE)

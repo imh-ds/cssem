@@ -1,4 +1,4 @@
-# CS-SEM v0.5.0 method contract
+# CS-SEM v0.6.0 method contract
 
 CS-SEM estimates cross-fitted construct states for theory-declared,
 one-dimensional manifestation constructs, then models declared structural
@@ -57,6 +57,38 @@ experimental research outputs. They are not calibrated confidence intervals
 and are not part of the release-validation evidence. Likewise,
 `respondent_weighting = "information"` is experimental and is not a survey
 weighting method.
+
+## Higher-order constructs, gated constructs, clusters and weights
+
+`higher_order()` declares a two-level reflective construct. The higher-order
+state and its first-order components are estimated jointly by marginal
+likelihood, so their scores, reliabilities and corrections share one model.
+Paths between a block and its own components are rejected.
+
+`gated(items, given = ~ condition)` declares a construct asked only when a
+condition on observed columns holds. Other rows get no score and are counted
+as skipped, apart from nonresponse. Each structural equation uses the rows
+where all its constructs were asked, with reliability re-derived on those rows,
+and indirect effects combine paths only within one shared population.
+Estimates describe the eligible population.
+
+`unique_effects()` adds an item's leave-one-item-out predictive residual, or a
+component's specific-factor score, to an outcome's linear Gaussian equation.
+An omnibus test per block is the identified question; per-unit results are one
+at a time.
+
+`associate(effect_level = "within")` centers locked scores on cluster means;
+`"between"` regresses cluster means and removes the within-cluster variance and
+covariance they carry. Intervals resample whole clusters. This is not
+multilevel SEM: there are no random slopes or cluster-level predictors.
+
+`fit_states(design = list(weights = ))` weights the measurement model, score
+standardization, reliability and linear Gaussian paths. Intervals and p-values
+do not account for the sampling design, and strata, finite-population
+corrections and replicate weights are rejected.
+
+Evidence and limits for each are in the [capabilities
+table](capabilities.md).
 
 ## Structural selection and effect summaries
 
@@ -135,7 +167,7 @@ real study.
 
 ## Evidence and boundaries
 
-The v0.5.0 release artifact records recovery for named simulation scenarios.
+The release artifact, produced with v0.5.0, records recovery for named simulation scenarios.
 `supported_envelope()` returns the thresholds, job counts, convergence, and
 release-gate status from that checked-in artifact. The validated ordinal
 measurement envelope is narrower than the set of implemented scale
@@ -150,8 +182,8 @@ table](capabilities.md) and checked-in
 [`validation_results`](../tests/internal/validation_results/).
 
 CS-SEM is not a global covariance-structure SEM. It does not fit covariance
-matrices or report chi-square, CFI/TLI, RMSEA, or SRMR. Formative and
-higher-order constructs, cross-loadings, correlated item errors, and
-simultaneous feedback models are outside the current estimator. Comparator
+matrices or report chi-square, CFI/TLI, RMSEA, or SRMR. Formative constructs,
+higher-order structures beyond two levels, cross-loadings, correlated item
+errors, and simultaneous feedback models are outside the current estimator. Comparator
 engines are dependency-light validation proxies, not replacements for a full
 `lavaan` covariance SEM or production `seminr` PLS-SEM implementation.

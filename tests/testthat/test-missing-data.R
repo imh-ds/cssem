@@ -131,7 +131,7 @@ test_that("unsupported survey design metadata is rejected explicitly", {
   data <- simulate_states(n = 36, seed = 74, missing = 0)
   model <- specify_measurement(A = ordinal(paste0("a", 1:4)), folds = 3L)
   expect_error(
-    fit_states(model, data, design = list(weights = rep(1, nrow(data))),
+    fit_states(model, data, design = list(strata = rep(1, nrow(data))),
       iterations = 1L, diagnostics = FALSE),
     "survey design"
   )

@@ -147,10 +147,15 @@
 .corrected_models <- function(models, scores, reliability, posterior_var = NULL) {
   corrected <- vector("list", length(models)); names(corrected) <- names(models)
   eligible <- logical(); stable <- logical()
+  # Scores restricted to a gated population carry their constructs' error
+  # variances (see .gated_reliability()), from which reliability on these rows
+  # is re-derived.
+  error_var <- attr(reliability, "error_var")
   for (outcome in names(models)) {
     model <- models[[outcome]]; if (is.null(model)) next
     predictors <- names(model$shapes)
-    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, posterior_var = posterior_var)
+    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, posterior_var = posterior_var,
+      error_var = error_var)
     slopes <- vapply(predictors, function(predictor) {
       # Linear, monotone, and product (interaction) edges carry a disattenuated
       # slope; smooth edges keep the naive slope.
@@ -265,7 +270,7 @@
   dis_path <- matrix(NA_real_, replicates, length(mediating))
   set.seed(seed + 808L)
   for (b in seq_len(replicates)) {
-    resampled <- scores[sample.int(n, n, replace = TRUE), , drop = FALSE]
+    resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
     naive <- .decompose_effects(refit, resampled, order, x, y, paths, delta)
     naive_summary[b, ] <- c(naive$total, naive$direct, naive$indirect_total)
@@ -307,8 +312,8 @@
 # supplied, and attach percentile bootstrap intervals when requested. Public
 # indirect_effect() (validation and reporting) is added in step 4.
 .cssem_mediation_core <- function(models, scores, structure, x, y, reliability = NULL,
-                                  delta = 1, eiv_bootstrap = 0L, seed = 1L) {
-  order <- .resolve_temporal_order(structure, names(scores))
+                                  delta = 1, eiv_bootstrap = 0L, seed = 1L, model = NULL) {
+  order <- .structural_temporal_order(structure, names(scores), model)
   if (match(x, order) >= match(y, order)) stop("x must precede y in the temporal order.", call. = FALSE)
   paths <- .structure_paths(structure, x, y)
   if (!length(paths)) stop("No directed path connects x to y in the declared structure.", call. = FALSE)
@@ -409,6 +414,10 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   eiv_bootstrap <- as.integer(eiv_bootstrap)
   if (is.na(eiv_bootstrap) || eiv_bootstrap < 0L) stop("eiv_bootstrap must be a non-negative integer.", call. = FALSE)
   if (!is.numeric(delta) || length(delta) != 1L || !is.finite(delta) || delta == 0) stop("delta must be a non-zero numeric scalar.", call. = FALSE)
+  # Equations on the paths must share one population (D5); a gated one is
+  # estimated on its eligible rows and the result is labelled with it.
+  shared <- .path_population(association, x, y, "indirect_effect")
+  scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
@@ -422,10 +431,12 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   if (isTRUE(disattenuate) && !constrained) {
     reliability <- association$reliability
     if (is.null(reliability) || all(is.na(reliability))) reliability <- NULL
+    reliability <- .gated_reliability(reliability, association, shared$rows)
   }
 
   core <- .cssem_mediation_core(models, scores, association$structure, x, y,
-    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed)
+    reliability = reliability, delta = delta, eiv_bootstrap = eiv_bootstrap, seed = seed,
+    model = association$fit$model)
 
   if (!is.null(mediators) && nrow(core$path_specific)) {
     keep <- vapply(strsplit(core$path_specific$mediators, ", ", fixed = TRUE),
@@ -435,7 +446,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   }
 
   result <- structure(c(core, list(association = association, x = x, y = y, mediators = mediators,
-    n = nrow(scores), delta = delta,
+    n = nrow(scores), delta = delta, population = shared$population,
     disattenuated = !is.null(reliability), bootstrap = eiv_bootstrap, status = "associational")),
     class = "indirect_effect")
   result$provenance_record <- .cssem_provenance_association_result("indirect_effect", mediation_call,

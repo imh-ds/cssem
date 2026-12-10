@@ -13,7 +13,9 @@ construct_card(fit, construct)
 }
 \value{
 A list containing measurement-engine metadata, held-out item metrics,
-stability, relevant warnings, and exploratory residual dependence.
+stability, relevant warnings, exploratory residual dependence, and, for a
+\code{\link[=higher_order]{higher_order()}} construct or one of its components, the block's
+second-order loadings and diagnostics (\code{NULL} otherwise).
 }
 \description{
 Create a construct evidence card

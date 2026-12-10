@@ -44,9 +44,16 @@
 #'   supplied, omitted measurement splits are grouped by unit and explicit
 #'   assignments are checked for cluster leakage. This is a cluster-aware
 #'   resampling contract, not a multilevel SEM estimator.
-#' @param design Optional named design metadata. Survey weights, strata,
-#'   finite-population corrections, replicate weights, and design-based
-#'   standard errors are unsupported and fail explicitly.
+#' @param design Optional named design metadata. `weights` (a column name or
+#'   one value per row, strictly positive; rescaled to mean one) gives survey
+#'   weighted point estimates of the measurement model, scores and linear
+#'   structural paths. Intervals and p-values do not account for the sampling
+#'   design. Weights are refused with higher-order or gated constructs,
+#'   interactions, nonlinear paths, categorical outcomes, constraints,
+#'   within/between effects, mediation, moderation, causal functions and
+#'   `bootstrap_model()`. Strata, finite-population corrections, replicate
+#'   weights and design-based standard errors are unsupported and fail
+#'   explicitly.
 #' @param retain_data Whether to retain the original training frames and raw
 #'   row-aligned cluster labels in the fitted object. Set to `FALSE` to keep
 #'   locked scores and score-only workflows while omitting those raw inputs.
@@ -90,7 +97,23 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     stop("retain_data must be TRUE or FALSE.", call. = FALSE)
   .reject_unsupported_design_fields(design)
   input_data <- data
+  input_weights <- .resolve_design_weights(design, input_data)
+  if (!is.null(input_weights) && (length(model$higher_order) || length(.gated_names(model))))
+    stop("Survey weights do not support higher_order() or gated() constructs yet.", call. = FALSE)
   input_row_ids <- seq_len(nrow(input_data))
+  # Skip logic (gated()): rows not asked a gated construct's items are skipped
+  # by design. Their answers, if any, are ignored, so neither the encoder nor
+  # the missing-data rules below see them.
+  eligibility <- .gate_eligibility(model, data)
+  for (nm in names(eligibility)) {
+    indicators <- model$constructs[[nm]]$indicators
+    answered <- rowSums(!is.na(data[, indicators, drop = FALSE])) > 0L
+    stray <- eligibility[[nm]] %in% FALSE & answered
+    if (any(stray))
+      warning(sprintf(paste0("%d row(s) answered '%s' although its gate is FALSE; their answers are ignored ",
+        "and the rows are counted as skipped (see sample_accounting())."), sum(stray), nm), call. = FALSE)
+    data[!(eligibility[[nm]] %in% TRUE), indicators] <- NA
+  }
   input_cluster_ids <- .resolve_cluster_ids(cluster, input_data)
   all_cluster_ids <- input_cluster_ids
   .preflight_stop(check_model(model), "Model preflight failed")
@@ -111,18 +134,24 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   }
   needed <- unlist(lapply(model$constructs, `[[`, "indicators"), use.names = FALSE)
   if (!all(needed %in% names(data))) stop("data is missing declared indicators.", call. = FALSE)
-  missing_rows <- !stats::complete.cases(data[, needed, drop = FALSE])
+  # A gated construct's items count as missing only on rows that were asked them.
+  missing_rows <- Reduce(`|`, lapply(names(model$constructs), function(nm) {
+    incomplete <- !stats::complete.cases(data[, model$constructs[[nm]]$indicators, drop = FALSE])
+    if (is.null(eligibility[[nm]])) incomplete else incomplete & eligibility[[nm]] %in% TRUE
+  }))
   if (missing_policy == "error" && any(missing_rows))
     stop(sprintf("missing_policy = \"error\" found %d row(s) with missing declared indicators; use `sample_accounting()` to inspect coverage or choose `partial`/`listwise`.",
       sum(missing_rows)), call. = FALSE)
   if (missing_policy == "listwise" && any(missing_rows)) {
     keep <- !missing_rows
     data <- data[keep, , drop = FALSE]
+    eligibility <- lapply(eligibility, function(x) x[keep])
     input_row_ids <- which(keep)
     if (!is.null(input_cluster_ids)) input_cluster_ids <- input_cluster_ids[input_row_ids]
     if (!nrow(data)) stop("missing_policy = \"listwise\" removed every row; no observations remain.", call. = FALSE)
     .preflight_stop(check_data(data, model), "Preflight checks failed after listwise missing-data exclusion")
   }
+  weights <- if (is.null(input_weights)) NULL else input_weights[input_row_ids] / mean(input_weights[input_row_ids])
   n <- nrow(data); if (n < model$folds * 4L) warning("Small folds may make construct states unstable.", call. = FALSE)
   if (is.null(resolved_split)) {
     if (is.null(input_cluster_ids)) {
@@ -154,34 +183,43 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     unit_n = .cluster_unit_n(input_cluster_ids),
     unit_summary = .cluster_summary(input_cluster_ids)),
     class = c("cssem_splits", "list"))
-  construct_names <- names(model$constructs)
-  locked <- matrix(NA_real_, n, length(model$constructs), dimnames = list(NULL, construct_names))
+  # Higher-order blocks (G16a) are fitted jointly below; their components are
+  # skipped by the single-construct loop. Locked columns list first-order
+  # constructs, then higher-order constructs.
+  blocks <- if (is.null(model$higher_order)) list() else model$higher_order
+  block_members <- unlist(lapply(blocks, `[[`, "components"), use.names = FALSE)
+  construct_names <- .all_construct_names(model)
+  locked <- matrix(NA_real_, n, length(construct_names), dimnames = list(NULL, construct_names))
   # Raw-scale out-of-fold posterior variance; NA for manifest constructs (no
   # latent grid - reliability is asserted, not estimated, for those).
-  oof_variance <- matrix(NA_real_, n, length(model$constructs), dimnames = list(NULL, construct_names))
-  oof_posterior <- vector("list", length(model$constructs)); names(oof_posterior) <- construct_names
+  oof_variance <- matrix(NA_real_, n, length(construct_names), dimnames = list(NULL, construct_names))
+  oof_posterior <- vector("list", length(construct_names)); names(oof_posterior) <- construct_names
   posterior_nodes <- NULL
-  full <- vector("list", length(model$constructs)); names(full) <- construct_names
-  metric_list <- list(); stability <- numeric(length(full)); names(stability) <- names(full)
+  init_posterior_store <- function(nodes) {
+    if (!is.null(posterior_nodes)) return(invisible())
+    posterior_nodes <<- nodes
+    oof_posterior <<- stats::setNames(lapply(construct_names, function(x) matrix(NA_real_, n, length(nodes))),
+      construct_names)
+  }
+  full <- vector("list", length(model$constructs)); names(full) <- names(model$constructs)
+  metric_list <- list(); stability <- stats::setNames(numeric(length(construct_names)), construct_names)
   # Converged fold encoders per construct; NA for manifest constructs, which fit
   # nothing iteratively.
   fold_converged <- stats::setNames(rep(NA_integer_, length(construct_names)), construct_names)
   for (nm in names(model$constructs)) {
+    if (nm %in% block_members) next
     spec <- model$constructs[[nm]]; fold_scores <- matrix(NA_real_, n, model$folds)
     if (!isTRUE(spec$manifest)) fold_converged[[nm]] <- 0L
     category_levels <- Map(function(x, scale, key) .prepare_item(x, scale, key)$levels,
       data[spec$indicators], spec$scales, spec$keys)
     for (k in seq_len(model$folds)) {
       train <- data[fold != k, spec$indicators, drop = FALSE]; test <- data[fold == k, spec$indicators, drop = FALSE]
-      enc <- .fit_encoder(train, spec, iterations, category_levels, tolerance, quadrature)
+      enc <- .fit_encoder(train, spec, iterations, category_levels, tolerance, quadrature,
+        weights = if (is.null(weights)) NULL else weights[fold != k])
       if (isTRUE(enc$converged)) fold_converged[[nm]] <- fold_converged[[nm]] + 1L
       posterior <- .encoder_posterior(enc, test)
       if (!is.null(posterior)) {
-        if (is.null(posterior_nodes)) {
-          posterior_nodes <- enc$nodes
-          oof_posterior <- lapply(construct_names, function(x) matrix(NA_real_, n, length(posterior_nodes)))
-          names(oof_posterior) <- construct_names
-        }
+        init_posterior_store(enc$nodes)
         moments <- .posterior_moments(posterior, enc$nodes)
         locked[fold == k, nm] <- moments$mean
         oof_variance[fold == k, nm] <- moments$variance
@@ -194,10 +232,83 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
       if (nrow(im)) metric_list[[paste(nm, k)]] <- cbind(construct = nm, fold = k, im)
     }
     full[[nm]] <- .fit_encoder(data[, spec$indicators, drop = FALSE], spec, iterations,
-      tolerance = tolerance, nodes = quadrature)
+      tolerance = tolerance, nodes = quadrature, weights = weights)
     full_score <- .predict_encoder(full[[nm]], data[, spec$indicators, drop = FALSE])
-    stability[nm] <- abs(stats::cor(locked[, nm], full_score, use = "complete.obs"))
+    asked <- if (is.null(eligibility[[nm]])) rep(TRUE, n) else eligibility[[nm]] %in% TRUE
+    stability[nm] <- abs(stats::cor(locked[asked, nm], full_score[asked], use = "complete.obs"))
   }
+  # Higher-order blocks: one joint encoder per training fold scores the held-out
+  # fold for every component and the higher-order state (spec D2: component
+  # locked scores come from the joint model).
+  block_encoders <- list(); block_diagnostics <- list(); block_local_fit <- list(); block_noise <- list()
+  for (h in names(blocks)) {
+    comps <- blocks[[h]]$components
+    levels_h <- stats::setNames(lapply(comps, function(cn) {
+      spec <- model$constructs[[cn]]
+      Map(function(x, scale, key) .prepare_item(x, scale, key)$levels, data[spec$indicators], spec$scales, spec$keys)
+    }), comps)
+    fold_converged[c(comps, h)] <- 0L
+    items_only <- matrix(NA_real_, n, length(comps), dimnames = list(NULL, comps))
+    every_fold <- matrix(NA_real_, n, model$folds)
+    for (k in seq_len(model$folds)) {
+      train <- data[fold != k, , drop = FALSE]; test <- data[fold == k, , drop = FALSE]
+      enc <- .fit_block_encoder(train, model, h, iterations, levels_h, tolerance, quadrature)
+      if (isTRUE(enc$converged)) fold_converged[c(comps, h)] <- fold_converged[c(comps, h)] + 1L
+      post <- .block_posterior(enc, test)
+      init_posterior_store(enc$nodes)
+      for (j in seq_along(comps)) {
+        cn <- comps[[j]]; moments <- .posterior_moments(post$components[[cn]], enc$nodes)
+        locked[fold == k, cn] <- moments$mean
+        oof_variance[fold == k, cn] <- moments$variance
+        oof_posterior[[cn]][fold == k, ] <- post$components[[cn]]
+        view <- .block_component_view(enc, j)
+        items_only[fold == k, cn] <- .predict_encoder(view, test[, view$indicators, drop = FALSE])
+        im <- .item_metrics(view, test)
+        if (nrow(im)) metric_list[[paste(cn, k)]] <- cbind(construct = cn, fold = k, im)
+      }
+      moments <- .posterior_moments(post$eta, enc$nodes)
+      locked[fold == k, h] <- moments$mean
+      oof_variance[fold == k, h] <- moments$variance
+      oof_posterior[[h]][fold == k, ] <- post$eta
+      every_fold[, k] <- drop(.block_posterior(enc, data)$eta %*% enc$nodes)
+    }
+    full_block <- .fit_block_encoder(data, model, h, iterations, tolerance = tolerance, nodes = quadrature)
+    block_encoders[[h]] <- full_block
+    full_scores <- .block_scores(full_block, data)
+    for (j in seq_along(comps)) full[[comps[[j]]]] <- .block_component_view(full_block, j)
+    for (cn in c(comps, h)) stability[cn] <- abs(stats::cor(locked[, cn], full_scores[[cn]], use = "complete.obs"))
+    gamma <- full_block$fitted$gamma
+    block_diagnostics[[h]] <- data.frame(higher_order = h, component = comps, loading = gamma,
+      equal_loadings = isTRUE(blocks[[h]]$equal_loadings),
+      boundary_loading = full_block$fitted$boundary_loading,
+      # Spec D2 stability check: how far borrowing strength through the
+      # higher-order state moves each component away from its items-only score.
+      items_only_correlation = vapply(comps, function(cn)
+        stats::cor(locked[, cn], items_only[, cn], use = "complete.obs"), numeric(1)),
+      converged = isTRUE(full_block$converged), row.names = NULL, stringsAsFactors = FALSE)
+    # Estimation noise in the held-out higher-order score. Each fold's encoder
+    # scores every respondent; two training sets share (F - 2) / (F - 1) of
+    # their rows, so the spread of a respondent's scores across encoders is
+    # 1 / (F - 1) of one encoder's estimation variance.
+    noise <- (model$folds - 1L) * mean(apply(every_fold, 1L, stats::var), na.rm = TRUE)
+    block_noise[[h]] <- noise
+    block_diagnostics[[h]]$estimation_noise_share <- noise / stats::var(locked[, h], na.rm = TRUE)
+    if (any(full_block$fitted$boundary_loading))
+      warning(sprintf(paste0("Higher-order construct '%s': loading for %s reached the %.2f bound; ",
+        "the component is indistinguishable from the higher-order state at this quadrature resolution."),
+        h, paste(comps[full_block$fitted$boundary_loading], collapse = ", "), .higher_order_gamma_bound), call. = FALSE)
+    local_fit <- .higher_order_local_fit(full_block, data)
+    block_local_fit[[h]] <- local_fit
+    if (any(local_fit$flagged)) {
+      bad <- local_fit[local_fit$flagged, , drop = FALSE]
+      warning(sprintf(paste0("Higher-order construct '%s' does not reproduce the correlation between %s: ",
+        "|implied - saturated| exceeds %.2f beyond sampling error (see fit$higher_order_local_fit)."), h,
+        paste(sprintf("%s and %s", bad$component_a, bad$component_b), collapse = "; "),
+        .higher_order_local_fit_threshold), call. = FALSE)
+    }
+  }
+  higher_order_diagnostics <- if (length(block_diagnostics)) do.call(rbind, unname(block_diagnostics)) else NULL
+  higher_order_local_fit <- if (length(block_local_fit)) do.call(rbind, unname(block_local_fit)) else NULL
   # Reaching the EM cap is otherwise visible only in fit$measurement_engine, so
   # say so. The classed condition lets simulation harnesses, which record
   # convergence themselves, muffle it.
@@ -210,11 +321,22 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
         max(8L, as.integer(iterations) * 2L), paste(unconverged, collapse = ", ")),
       call = NULL)))
   }
+  # A gated construct does not exist on rows that were not asked it: no score,
+  # and its centering, scaling, and reliability below use the asked rows only.
+  for (nm in names(eligibility)) {
+    skipped <- !(eligibility[[nm]] %in% TRUE)
+    locked[skipped, nm] <- NA_real_; oof_variance[skipped, nm] <- NA_real_
+  }
   # Marginal EAP reliability on the raw latent scale: signal variance over signal
   # plus mean posterior (measurement) variance. This is the disattenuation factor
   # used by the errors-in-variables structural correction.
   centers <- apply(locked, 2L, mean, na.rm = TRUE)
   scales_raw <- apply(locked, 2L, .safe_scale)
+  if (!is.null(weights)) for (nm in construct_names) {
+    moments <- .weighted_moments(locked[, nm], weights)
+    centers[[nm]] <- moments[["mean"]]
+    scales_raw[[nm]] <- if (is.finite(moments[["var"]]) && moments[["var"]] > 0) sqrt(moments[["var"]]) else 1
+  }
   # A manifest() covariate with standardize = FALSE keeps its natural units:
   # a no-op center/scale rather than the mean/SD computed above.
   for (nm in construct_names) {
@@ -226,8 +348,30 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     if (isTRUE(spec$manifest)) return(spec$reliability)
     signal <- stats::var(locked[, nm], na.rm = TRUE)
     error <- mean(oof_variance[, nm], na.rm = TRUE)
+    if (!is.null(weights)) {
+      signal <- .weighted_moments(locked[, nm], weights)[["var"]]
+      ok <- is.finite(oof_variance[, nm])
+      error <- stats::weighted.mean(oof_variance[ok, nm], weights[ok])
+    }
     if (!is.finite(signal) || !is.finite(error) || signal <= 0) NA_real_ else signal / (signal + error)
   }, numeric(1))
+  # Higher-order states: the model-based reliability assumes the loadings are
+  # known, but each fold estimates them, and the noise this adds to the score
+  # is not error the posterior knows about. Shrink by the share of the score's
+  # variance that is estimation noise. With weak loadings (.5) and n = 200 the
+  # uncorrected value overstated the squared correlation with the true state
+  # by .04 to .08; corrected, by .00 to .05.
+  for (h in names(block_noise)) {
+    share <- block_noise[[h]] / stats::var(locked[, h], na.rm = TRUE)
+    if (is.finite(share) && is.finite(reliability[[h]])) reliability[[h]] <- reliability[[h]] * max(0, 1 - share)
+    # associate() and its bootstrap re-estimate reliability from the
+    # per-respondent posterior variances, which do not contain this noise, so
+    # they would undo the shrink. Add the constant that makes the
+    # posterior-variance reliability equal the shrunk value.
+    signal <- stats::var(locked[, h], na.rm = TRUE)
+    extra <- signal / reliability[[h]] - signal - mean(oof_variance[, h], na.rm = TRUE)
+    if (is.finite(extra) && extra > 0) oof_variance[, h] <- oof_variance[, h] + extra
+  }
   # Per-respondent posterior SD on the standardized score scale (heteroskedastic
   # respondent information; NA where no latent grid was used).
   score_posterior_sd <- sweep(sqrt(oof_variance), 2L, scales_raw, "/")
@@ -243,9 +387,11 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   bags <- NULL
   if (draws > 0L) {
     bags <- .plausible_values(oof_posterior, posterior_nodes, locked, centers, scales_raw, draws, seed)
+    for (nm in names(eligibility)) bags[!(eligibility[[nm]] %in% TRUE), nm, ] <- NA_real_
   }
   sample_ledger <- .measurement_sample_ledger(model, input_data, input_row_ids,
-    as.data.frame(locked), missing_policy, cluster_ids = all_cluster_ids)
+    as.data.frame(locked), missing_policy, cluster_ids = all_cluster_ids,
+    eligibility = .gate_eligibility(model, input_data))
   cluster_column <- if (length(cluster) == 1L && is.character(cluster) &&
       cluster %in% names(input_data)) cluster else NULL
   if (!retain_data) {
@@ -281,6 +427,17 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     reliability = reliability, score_posterior_sd = as.data.frame(score_posterior_sd),
     warnings = warnings, residual_dependence = residual_dependence,
     uncertainty_draws = bags, seed = seed,
+    # Joint encoders and loading diagnostics for higher_order() blocks (NULL
+    # when the model declares none).
+    higher_order_encoders = if (length(block_encoders)) block_encoders else NULL,
+    higher_order_diagnostics = higher_order_diagnostics,
+    higher_order_local_fit = higher_order_local_fit,
+    # Skip logic: per gated construct, TRUE where the row was asked its items,
+    # FALSE where it was skipped by design, NA where the gate is unknown
+    # (aligned with locked_scores; empty when nothing is gated).
+    eligibility = eligibility,
+    # Survey weights (mean one) aligned with locked_scores; NULL when none.
+    design_weights = weights,
     # The standardization applied to the out-of-fold scores, retained so that
     # score_states() can put new records on the same scale as locked_scores.
     score_center = centers, score_scale = scales_raw,
@@ -298,9 +455,14 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
     numerical_diagnostics = .measurement_numerical_diagnostics(full, model, n = n),
     fit_settings = fit_settings,
     provenance_record = fit_provenance,
-    measurement_engine = stats::setNames(lapply(construct_names, function(nm) list(estimator = full[[nm]]$estimator,
-      converged = full[[nm]]$converged, iterations = full[[nm]]$iterations,
-      folds_converged = unname(fold_converged[[nm]]), folds = model$folds)), construct_names)), class = "fit_states")
+    measurement_engine = stats::setNames(lapply(construct_names, function(nm) {
+      engine <- if (!is.null(full[[nm]])) full[[nm]] else {
+        b <- block_encoders[[nm]]; list(estimator = b$estimator, converged = b$converged, iterations = b$fitted$iterations)
+      }
+      list(estimator = engine$estimator,
+      converged = engine$converged, iterations = engine$iterations,
+      folds_converged = unname(fold_converged[[nm]]), folds = model$folds)
+    }), construct_names)), class = "fit_states")
 }
 
 # fit_states() for the simulation harnesses, which record convergence per job
@@ -427,7 +589,11 @@ respondent_information <- function(fit) {
       if (s$keys[j] < 0) { n <- n + 1L; out[[n]] <- data.frame(type="reverse_keyed", target=s$indicators[j], detail="Declared reverse key was applied.") }
     }
   }
-  if (ncol(scores) > 1L) for (i in seq_len(ncol(scores)-1L)) for (j in (i+1L):ncol(scores)) if (redundancy[i,j]^2 > .64) { n <- n + 1L; out[[n]] <- data.frame(type="redundancy", target=paste(colnames(scores)[i], colnames(scores)[j], sep=" / "), detail="Squared construct correlation exceeds 0.64.") }
+  # A higher-order construct and its own components overlap by design; their
+  # correlation is a loading, not redundancy.
+  own_block <- function(a, b) any(vapply(names(model$higher_order), function(h)
+    (a == h && b %in% model$higher_order[[h]]$components) || (b == h && a %in% model$higher_order[[h]]$components), logical(1)))
+  if (ncol(scores) > 1L) for (i in seq_len(ncol(scores)-1L)) for (j in (i+1L):ncol(scores)) if (redundancy[i,j]^2 > .64 && !own_block(colnames(scores)[i], colnames(scores)[j])) { n <- n + 1L; out[[n]] <- data.frame(type="redundancy", target=paste(colnames(scores)[i], colnames(scores)[j], sep=" / "), detail="Squared construct correlation exceeds 0.64.") }
   if (!length(out)) data.frame(type=character(), target=character(), detail=character()) else do.call(rbind, out)
 }
 
@@ -455,14 +621,31 @@ score_states <- function(fit, new_data) {
   expected <- unlist(lapply(fit$model$constructs, `[[`, "indicators"), use.names = FALSE)
   if (!identical(names(new_data), expected))
     stop("Scoring data columns must exactly match all declared indicators in their declared order.", call. = FALSE)
-  ans <- as.data.frame(lapply(fit$full_encoders, function(e) .predict_encoder(e, new_data[, e$indicators, drop = FALSE])))
+  ans <- as.data.frame(.raw_construct_scores(fit, new_data, .all_construct_names(fit$model)))
   if (is.null(fit$score_center) || is.null(fit$score_scale)) {
     warning("This fit predates stored score standardization; scores are returned on the raw posterior-mean ",
       "scale, not the locked_scores scale. Refit with fit_states() to score on the locked_scores scale.", call. = FALSE)
     return(ans)
   }
   for (nm in names(ans)) ans[[nm]] <- (ans[[nm]] - fit$score_center[[nm]]) / fit$score_scale[[nm]]
-  ans
+  .mask_skipped_scores(fit$model, new_data, ans)
+}
+
+# Skip logic for new records: a gated construct gets no score on a row that was
+# not asked it. When the gate's columns are not among the scoring columns, a
+# row with none of the construct's items observed is treated as not asked.
+.mask_skipped_scores <- function(model, new_data, scores) {
+  for (nm in names(model$constructs)) {
+    gate <- model$constructs[[nm]]$gate
+    if (is.null(gate)) next
+    asked <- if (all(all.vars(gate) %in% names(new_data))) {
+      .evaluate_gate(nm, gate, new_data) %in% TRUE
+    } else {
+      rowSums(!is.na(new_data[, model$constructs[[nm]]$indicators, drop = FALSE])) > 0L
+    }
+    scores[[nm]][!asked] <- NA_real_
+  }
+  scores
 }
 
 #' Create a construct evidence card
@@ -470,13 +653,16 @@ score_states <- function(fit, new_data) {
 #' @param fit A `fit_states` object.
 #' @param construct Name of a declared construct.
 #' @return A list containing measurement-engine metadata, held-out item metrics,
-#'   stability, relevant warnings, and exploratory residual dependence.
+#'   stability, relevant warnings, exploratory residual dependence, and, for a
+#'   [higher_order()] construct or one of its components, the block's
+#'   second-order loadings and diagnostics (`NULL` otherwise).
 #' @examples
 #' # construct_card(fit, "Trust")
 #' @export
 construct_card <- function(fit, construct) {
-  if (!inherits(fit, "fit_states") || !construct %in% names(fit$full_encoders)) stop("Unknown construct.", call. = FALSE)
-  indicators <- fit$model$constructs[[construct]]$indicators
+  if (!inherits(fit, "fit_states") || length(construct) != 1L ||
+      !construct %in% c(names(fit$full_encoders), names(fit$model$higher_order))) stop("Unknown construct.", call. = FALSE)
+  indicators <- .construct_indicators(fit$model, construct)
   # Item-level warnings carry the exact indicator name as their target; match on
   # exact membership so item "a1" does not also capture a warning for "a10".
   relevant <- fit$warnings$target == construct | fit$warnings$target %in% indicators
@@ -487,7 +673,24 @@ construct_card <- function(fit, construct) {
     p90_posterior_sd = stats::quantile(sd_col, .9, na.rm = TRUE, names = FALSE),
     information_spread = stats::quantile(sd_col, .9, na.rm = TRUE, names = FALSE) / stats::median(sd_col, na.rm = TRUE),
     stringsAsFactors = FALSE)
-  list(construct = construct, measurement_engine = fit$measurement_engine[[construct]], held_out_metrics = fit$item_metrics[fit$item_metrics$construct == construct, , drop = FALSE], stability = fit$stability[[construct]], warnings = fit$warnings[relevant, , drop = FALSE], residual_dependence = fit$residual_dependence[fit$residual_dependence$construct == construct, , drop = FALSE], respondent_information = respondent_information)
+  list(construct = construct, measurement_engine = fit$measurement_engine[[construct]], held_out_metrics = fit$item_metrics[fit$item_metrics$construct == construct, , drop = FALSE], stability = fit$stability[[construct]], warnings = fit$warnings[relevant, , drop = FALSE], residual_dependence = fit$residual_dependence[fit$residual_dependence$construct == construct, , drop = FALSE], respondent_information = respondent_information,
+    higher_order = .construct_card_higher_order(fit, construct))
+}
+
+# The construct's higher-order block, if any: its loadings and diagnostics.
+.construct_card_higher_order <- function(fit, construct) {
+  h <- .higher_order_block(fit$model, construct)
+  if (is.null(h) || is.null(fit$higher_order_diagnostics)) return(NULL)
+  rows <- fit$higher_order_diagnostics[fit$higher_order_diagnostics$higher_order == h, , drop = FALSE]
+  local_fit <- fit$higher_order_local_fit
+  if (!is.null(local_fit)) {
+    local_fit <- local_fit[local_fit$higher_order == h, , drop = FALSE]
+    if (!identical(h, construct))
+      local_fit <- local_fit[local_fit$component_a == construct | local_fit$component_b == construct, , drop = FALSE]
+  }
+  list(higher_order = h, role = if (identical(h, construct)) "higher_order" else "component",
+    loadings = if (identical(h, construct)) rows else rows[rows$component == construct, , drop = FALSE],
+    local_fit = local_fit)
 }
 
 #' Return exploratory leave-one-item-out residual correlations

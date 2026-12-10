@@ -49,7 +49,7 @@ test_that("cluster labels fail with actionable validation errors", {
     "finite"
   )
   expect_error(
-    cssem:::.reject_unsupported_design_fields(list(weights = rep(1, nrow(data)))),
+    cssem:::.reject_unsupported_design_fields(list(strata = rep(1, nrow(data)))),
     "survey design"
   )
 })

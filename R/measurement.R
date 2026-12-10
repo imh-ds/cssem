@@ -79,6 +79,9 @@
 #' the passthrough without inventing a fitted loading. Support counts,
 #' category labels, held-out loss family, and construct-level posterior
 #' information are repeated on each item-parameter row for easy reporting.
+#' A [higher_order()] construct adds one `higher_order_loading` row per
+#' component (the standardized second-order loading); its components' item
+#' rows report the jointly estimated item parameters.
 #'
 #' @param fit A `fit_states` object.
 #' @param construct Optional construct name. `NULL` returns all constructs.
@@ -87,9 +90,10 @@
 measurement_parameters <- function(fit, construct = NULL) {
   .measurement_check_fit(fit)
   constructs <- names(fit$full_encoders)
+  higher <- names(fit$higher_order_encoders)
   if (!is.null(construct)) {
-    if (length(construct) != 1L || !construct %in% constructs) stop("construct must name one fitted construct.", call. = FALSE)
-    constructs <- construct
+    if (length(construct) != 1L || !construct %in% c(constructs, higher)) stop("construct must name one fitted construct.", call. = FALSE)
+    constructs <- intersect(construct, constructs); higher <- intersect(construct, higher)
   }
   rows <- list(); index <- 0L
   add <- function(...) { index <<- index + 1L; rows[[index]] <<- .measurement_parameter_row(...) }
@@ -115,9 +119,31 @@ measurement_parameters <- function(fit, construct = NULL) {
       }
     }
   }
+  for (h in higher) rows[[length(rows) + 1L]] <- .higher_order_parameter_rows(fit, h, rows)
   out <- if (!length(rows)) data.frame() else do.call(rbind, rows)
   class(out) <- c("cssem_measurement_parameters", "data.frame")
   out
+}
+
+# Second-order loading rows for a higher_order() block: one row per component,
+# on the standardized latent scale. Item-support columns do not apply.
+.higher_order_parameter_rows <- function(fit, h, template_rows) {
+  block <- fit$higher_order_encoders[[h]]; f <- block$fitted
+  diag <- fit$higher_order_diagnostics[fit$higher_order_diagnostics$higher_order == h, , drop = FALSE]
+  n <- length(block$components)
+  data.frame(construct = h, item = block$components, scale = "higher_order",
+    parameter = "higher_order_loading", estimate = unname(f$gamma),
+    units = "standardized second-order loading (correlation of component with higher-order state)",
+    basis = "hierarchical_marginal_encoder", reverse_key = FALSE,
+    observed_n = NA_integer_, missing_n = NA_integer_, category_support = NA_character_,
+    category_counts = NA_character_, observed_min = NA_real_, observed_max = NA_real_,
+    minimum_category_proportion = NA_real_,
+    posterior_sd_median = stats::median(fit$score_posterior_sd[[h]], na.rm = TRUE),
+    posterior_sd_p90 = stats::quantile(fit$score_posterior_sd[[h]], .9, na.rm = TRUE, names = FALSE),
+    posterior_information = NA_real_, loss_metric = NA_character_, held_out_loss = NA_real_,
+    available = !f$boundary_loading,
+    availability_reason = ifelse(f$boundary_loading, "Loading reached the grid bound; see construct_card().", ""),
+    stringsAsFactors = FALSE)
 }
 
 #' Return an item-response curve from a fitted encoder

@@ -33,7 +33,56 @@
 
 .preflight_model_names <- function(model) {
   if (!is.list(model$constructs) || is.null(names(model$constructs))) return(character())
-  names(model$constructs)
+  c(names(model$constructs), names(model$higher_order))
+}
+
+# Higher-order declarations on a (possibly hand-built) model, as preflight rows.
+.preflight_higher_order <- function(model, add) {
+  blocks <- model$higher_order
+  if (is.null(blocks)) return(invisible())
+  if (!is.list(blocks) || is.null(names(blocks)) || any(!nzchar(names(blocks)))) {
+    add(stage = "model", code = "invalid_higher_order",
+      message = "Higher-order declarations must be a named list.",
+      action = "Declare higher-order constructs with higher_order() inside specify_measurement().")
+    return(invisible())
+  }
+  first <- names(model$constructs); used <- character()
+  for (h in names(blocks)) {
+    comps <- as.character(blocks[[h]]$components)
+    if (h %in% first)
+      add(stage = "model", construct = h, code = "higher_order_name_clash",
+        message = "A higher-order construct reuses a first-order construct name.",
+        action = "Give the higher-order construct its own name.")
+    if (length(comps) < 2L || anyDuplicated(comps))
+      add(stage = "model", construct = h, code = "higher_order_too_few_components",
+        message = "A higher-order construct needs two or more unique components.",
+        action = "List at least two first-order constructs in higher_order().")
+    if (any(comps %in% names(blocks)))
+      add(stage = "model", construct = h, code = "higher_order_nested",
+        message = "A higher-order construct uses another higher-order construct as a component.",
+        action = "Only two levels are supported; use first-order constructs as components.")
+    unknown <- setdiff(comps, c(first, names(blocks)))
+    if (length(unknown))
+      add(stage = "model", construct = h, code = "higher_order_unknown_component",
+        message = sprintf("Component '%s' is not a declared construct.", unknown[1L]),
+        action = "Declare every component with ordinal(), continuous(), or mixed_items().")
+    manifest <- comps[comps %in% first & vapply(comps, function(x) isTRUE(model$constructs[[x]]$manifest), logical(1))]
+    if (length(manifest))
+      add(stage = "model", construct = h, code = "higher_order_manifest_component",
+        message = sprintf("Component '%s' is a manifest() covariate.", manifest[1L]),
+        action = "Components need fitted multi-item measurement; declare them with ordinal() or continuous().")
+    shared <- intersect(comps, used)
+    if (length(shared))
+      add(stage = "model", construct = h, code = "higher_order_shared_component",
+        message = sprintf("Component '%s' belongs to more than one higher-order construct.", shared[1L]),
+        action = "Assign each component to one higher-order construct.")
+    if (length(comps) == 2L && !isTRUE(blocks[[h]]$equal_loadings))
+      add(stage = "model", construct = h, code = "higher_order_two_components",
+        message = "A two-component higher-order construct is identified only with equal loadings.",
+        action = "Use higher_order(..., equal_loadings = TRUE) or add a third component.")
+    used <- c(used, comps)
+  }
+  invisible()
 }
 
 #' Check a measurement model and optional structural graph before fitting
@@ -126,6 +175,9 @@ check_model <- function(model, structure = NULL) {
       message = "An indicator is assigned to more than one construct.",
       action = "Assign each observed column to exactly one construct.")
   }
+  .preflight_higher_order(model, add)
+  # Structural nodes may also be higher-order constructs.
+  if (is.list(model$higher_order)) construct_names <- c(construct_names, names(model$higher_order))
   if (!is.null(structure)) {
     if (!inherits(structure, "cssem_structure")) {
       add(stage = "structure", code = "invalid_structure_class",
@@ -154,14 +206,23 @@ check_model <- function(model, structure = NULL) {
             add(stage = "structure", code = "invalid_temporal_order",
               message = "The declared structural order must contain unique, non-empty names.",
               action = "Provide each construct once in order from predictors to outcomes.")
-          if (!is.null(order) && !setequal(order, construct_names))
+          # Higher-order components outside the graph need not be ordered.
+          unused <- .unused_components(model, structure)
+          if (!is.null(order) && !setequal(setdiff(order, unused), setdiff(construct_names, unused)))
             add(stage = "structure", code = "incomplete_temporal_order",
               message = "The declared structural order does not cover every measurement construct.",
               action = "Include every construct in order, or omit order for an acyclic graph.")
-          resolved <- tryCatch(.resolve_temporal_order(structure, construct_names), error = function(e) e)
+          resolved <- tryCatch(.structural_temporal_order(structure, construct_names, model), error = function(e) e)
           if (inherits(resolved, "error"))
             add(stage = "structure", code = "invalid_graph_constraints", message = conditionMessage(resolved),
               action = "Remove cycles and place each predictor before its outcome in order.")
+          issues <- .higher_order_structure_issues(model, structure)
+          for (i in seq_len(nrow(issues)))
+            add(stage = "structure", construct = issues$outcome[[i]], code = issues$code[[i]],
+              message = issues$message[[i]],
+              action = if (issues$code[[i]] %in% c("higher_order_measurement_edge", "higher_order_measurement_path"))
+                "Remove the edge or path; a higher-order construct is measured by its components." else
+                "Keep either the higher-order construct or its component as a predictor of this outcome.")
         }
       }
     }
@@ -242,7 +303,16 @@ check_data <- function(data, model, folds = NULL) {
         action = "Increase the sample or reduce folds; sparse folds can destabilize scores.")
   }
   if (length(missing)) return(.preflight_table(rows, "cssem_data_check"))
-  for (nm in construct_names) {
+  # Skip logic: rows not asked a gated construct are not item nonresponse.
+  eligibility <- tryCatch(.gate_eligibility(model, data), error = function(e) e)
+  if (inherits(eligibility, "error")) {
+    add(stage = "data", code = "invalid_gate", message = conditionMessage(eligibility),
+      action = "Fix the gated() condition or supply the columns it uses.")
+    return(.preflight_table(rows, "cssem_data_check"))
+  }
+  # Item checks run per first-order construct; a higher-order construct has no
+  # items of its own (its components' items are checked here).
+  for (nm in names(model$constructs)) {
     spec <- model$constructs[[nm]]
     indicators <- spec$indicators; scales <- rep(as.character(spec$scales), length.out = length(indicators))
     keys <- if (is.null(spec$keys)) rep(1L, length(indicators)) else rep(spec$keys, length.out = length(indicators))
@@ -288,7 +358,7 @@ check_data <- function(data, model, folds = NULL) {
       add(stage = "data", construct = nm, code = "zero_information_construct",
         message = "No declared item is observed for this construct.",
         action = "Supply observed indicators or omit the construct from this fit.")
-    no_item <- which(!observed_block)
+    no_item <- which(!observed_block & (if (is.null(eligibility[[nm]])) TRUE else eligibility[[nm]] %in% TRUE))
     if (length(no_item)) for (row in no_item)
       add(severity = "warning", stage = "data", construct = nm, row = row,
         code = "zero_information_row", message = "A row has no observed indicators for this construct.",

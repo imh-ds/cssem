@@ -248,7 +248,8 @@ parameter_table.cssem_association <- function(x, ...) {
       "cumulative log-odds per predictor locked-score unit" else if (grepl(":", row$predictor[[1L]], fixed = TRUE))
       "outcome locked-score units per product of constituent locked-score units" else
       "outcome locked-score units per predictor locked-score unit"
-    .cssem_effect_row("structural_edge", estimate, basis, n, ci_low, ci_high,
+    n_equation <- if (is.null(x$scores)) n else sum(.equation_rows_of(x, row$outcome[[1L]]))
+    .cssem_effect_row("structural_edge", estimate, basis, n_equation, ci_low, ci_high,
       outcome = row$outcome[[1L]], predictor = row$predictor[[1L]],
       naive_estimate = naive, corrected_estimate = corrected, reason = reason, units = units,
       se = se, uncertainty_method = uncertainty_method, p_value = p_value)
@@ -390,7 +391,8 @@ summary.fit_states <- function(object, ...) {
 #' @export
 summary.cssem_association <- function(object, ...) {
   structure(list(effects = parameter_table(object), specification_gap = object$specification_gap,
-    n = nobs(object), status = object$status, structural_repeats = object$structural_repeats),
+    n = nobs(object), status = object$status, structural_repeats = object$structural_repeats,
+    association = object),
     class = c("summary.cssem_association", "summary"))
 }
 
@@ -422,6 +424,7 @@ print.summary.fit_states <- function(x, ...) {
 #' @export
 print.summary.cssem_association <- function(x, ...) {
   cat("CS-SEM associational summary: ", x$n, " observations, ", nrow(x$effects), " declared edge(s)\n", sep = "")
+  if (!is.null(x$association)) .print_gated_populations(x$association)
   print(x$effects[, c("outcome", "predictor", "estimate", "estimate_basis", "uncertainty_method", "available"), drop = FALSE], row.names = FALSE)
   invisible(x)
 }
@@ -553,9 +556,13 @@ fitted.fit_states <- function(object, ...) {
 #' @export
 fitted.cssem_association <- function(object, type = c("out_of_fold", "in_sample"), ...) {
   type <- match.arg(type); scores <- object$scores
+  # A gated outcome's equation covers its eligible rows only; other rows are NA.
   out <- as.data.frame(lapply(names(object$full_models), function(outcome) {
-    model <- object$full_models[[outcome]]
-    if (type == "out_of_fold") object$predictions[[outcome]]$theory else .predict_shape_model(model, scores)
+    model <- object$full_models[[outcome]]; rows <- .equation_rows_of(object, outcome)
+    value <- rep(NA_real_, nrow(scores))
+    value[rows] <- if (type == "out_of_fold") object$predictions[[outcome]]$theory else
+      .predict_shape_model(model, scores[rows, , drop = FALSE])
+    value
   }))
   names(out) <- names(object$full_models); attr(out, "prediction_type") <- type; out
 }

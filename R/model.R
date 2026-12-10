@@ -22,16 +22,17 @@
         stop("manifest() reliability must be in (0, 1].", call. = FALSE)
       standardize <- if (is.null(x$standardize)) TRUE else isTRUE(x$standardize)
       return(list(indicators = indicators, scales = scales, keys = keys, manifest = TRUE,
-        reliability = reliability, standardize = standardize))
+        reliability = reliability, standardize = standardize, gate = .validate_gate(x$gate)))
     }
     if (length(indicators) < 2L || anyDuplicated(indicators))
       stop("Each construct needs at least two unique indicators.", call. = FALSE)
     if (!all(scales %in% c("ordinal", "continuous")))
       stop("scales must be 'ordinal', 'continuous', or (single-item) 'manifest'.", call. = FALSE)
-    list(indicators = indicators, scales = scales, keys = keys, manifest = FALSE)
+    list(indicators = indicators, scales = scales, keys = keys, manifest = FALSE, gate = .validate_gate(x$gate))
   })
   all_items <- unlist(lapply(parsed, `[[`, "indicators"), use.names = FALSE)
   if (anyDuplicated(all_items)) stop("An indicator may belong to only one construct.", call. = FALSE)
+  .check_gates(parsed)
   # Stamp the package version that built the model, not a frozen literal: the
   # object reported "(v0.1)" for every release up to 0.5.0.
   structure(list(constructs = parsed, folds = folds,
@@ -172,6 +173,128 @@ manifest <- function(indicator, reliability = 1, standardize = TRUE, keys = NULL
     keys = if (is.null(keys)) 1 else keys, reliability = reliability, standardize = standardize)
 }
 
+#' Declare a construct that only some respondents were asked (skip logic)
+#'
+#' Wraps a construct declaration with the condition under which its questions
+#' were asked, for surveys with skip logic: for example, satisfaction with a
+#' repair asked only of respondents who used the repair service. The condition
+#' is evaluated on the data passed to [fit_states()].
+#'
+#' Rows where the condition is `FALSE` are *skipped by design*: the construct
+#' does not exist for them, so their score is `NA` (not the prior mean), and
+#' [sample_accounting()] counts them as `skipped`, apart from ordinary
+#' nonresponse. Rows where the condition is `NA` are counted as
+#' `gate_unknown`. The construct's centering, scaling, and reliability are
+#' computed on the rows that were asked, so its scale is "standard deviations
+#' among those asked". Answers present on a skipped row are ignored, with a
+#' warning.
+#'
+#' Gates cannot be nested (a condition may not use the items of a gated
+#' construct), and a gated construct cannot be a component of a
+#' [higher_order()] construct.
+#'
+#' @param items A construct declaration from [ordinal()], [continuous()],
+#'   [mixed_items()], or [manifest()].
+#' @param given A one-sided formula giving the condition under which the items
+#'   were asked, such as `~ used_repair == 1`. It may use any column of the
+#'   data and must evaluate to a logical value per row.
+#' @return The construct declaration with its gate, consumed by
+#'   [specify_measurement()].
+#' @examples
+#' model <- specify_measurement(
+#'   Use = manifest("used_repair"),
+#'   Repair = gated(ordinal("r1", "r2", "r3"), given = ~ used_repair == 1)
+#' )
+#' @family model specification functions
+#' @export
+gated <- function(items, given) {
+  if (inherits(items, "cssem_higher_order"))
+    stop("gated() cannot wrap higher_order(); gate the components' first-order constructs instead.", call. = FALSE)
+  if (!is.list(items) || is.null(items$indicators) || is.null(items$scales))
+    stop("gated() wraps an ordinal(), continuous(), mixed_items(), or manifest() declaration.", call. = FALSE)
+  if (!is.null(items$gate)) stop("A construct can have only one gate.", call. = FALSE)
+  items$gate <- .validate_gate(given)
+  items
+}
+
+.validate_gate <- function(given) {
+  if (is.null(given)) return(NULL)
+  if (!inherits(given, "formula") || length(given) != 2L)
+    stop("given must be a one-sided formula, such as ~ used_repair == 1.", call. = FALSE)
+  if (!length(all.vars(given))) stop("given must refer to at least one data column.", call. = FALSE)
+  given
+}
+
+# Nested gates are refused in v1: a condition may not use the items of a gated
+# construct (its own or another's), because those items are themselves missing
+# by design for some rows.
+.check_gates <- function(constructs) {
+  gated_items <- unlist(lapply(constructs, function(x) if (!is.null(x$gate)) x$indicators), use.names = FALSE)
+  for (nm in names(constructs)) {
+    gate <- constructs[[nm]]$gate
+    if (is.null(gate)) next
+    nested <- intersect(all.vars(gate), gated_items)
+    if (length(nested))
+      stop(sprintf(paste0("The gate of '%s' uses %s, an item of a gated construct. Nested gates are not supported; ",
+        "gate on a column that every respondent was asked."), nm, paste(sprintf("'%s'", nested), collapse = ", ")),
+        call. = FALSE)
+  }
+  invisible(NULL)
+}
+
+# Evaluate each gated construct's condition on data: a named list of logical
+# vectors (TRUE asked, FALSE skipped by design, NA gate unknown).
+.gate_eligibility <- function(model, data) {
+  gated_names <- names(model$constructs)[vapply(model$constructs, function(x) !is.null(x$gate), logical(1))]
+  stats::setNames(lapply(gated_names, function(nm) .evaluate_gate(nm, model$constructs[[nm]]$gate, data)), gated_names)
+}
+
+.gated_names <- function(model) {
+  names(model$constructs)[vapply(model$constructs, function(x) !is.null(x$gate), logical(1))]
+}
+
+# Population label of a structural equation: "all", or the gate conditions of
+# its gated constructs joined with " & ".
+.equation_population <- function(model, constructs) {
+  gated <- intersect(constructs, .gated_names(model))
+  if (!length(gated)) return("all")
+  paste(unique(vapply(gated, function(nm)
+    paste(deparse(model$constructs[[nm]]$gate[[2L]], width.cutoff = 500L), collapse = " "), character(1))), collapse = " & ")
+}
+
+# D3: within an equation restricted to a gate's population, a predictor built
+# from the gate's own column has no (or restricted) variance.
+.stop_gate_predictors <- function(model, structure) {
+  gated <- .gated_names(model)
+  if (!length(gated)) return(invisible(NULL))
+  for (outcome in names(structure$effects)) {
+    predictors <- unique(unlist(lapply(names(structure$effects[[outcome]]), .predictor_constructs), use.names = FALSE))
+    for (nm in intersect(unique(c(outcome, predictors)), gated)) {
+      gate_columns <- all.vars(model$constructs[[nm]]$gate)
+      for (predictor in setdiff(predictors, nm)) {
+        used <- intersect(model$constructs[[predictor]]$indicators, gate_columns)
+        if (length(used))
+          stop(sprintf(paste0("'%s' predicts '%s' in an equation restricted to the gate of '%s' (%s), ",
+            "but '%s' is built from the gate column %s. Within that population it has no or restricted variance; ",
+            "remove it from this equation."), predictor, outcome, nm,
+            paste(deparse(model$constructs[[nm]]$gate[[2L]], width.cutoff = 500L), collapse = " "),
+            predictor, paste(sprintf("'%s'", used), collapse = ", ")), call. = FALSE)
+      }
+    }
+  }
+  invisible(NULL)
+}
+
+.evaluate_gate <- function(name, gate, data) {
+  absent <- setdiff(all.vars(gate), names(data))
+  if (length(absent))
+    stop(sprintf("The gate of '%s' uses column(s) not in the data: %s.", name, paste(absent, collapse = ", ")), call. = FALSE)
+  value <- eval(gate[[2L]], data, environment(gate))
+  if (!is.logical(value) || length(value) != nrow(data))
+    stop(sprintf("The gate of '%s' must give one TRUE/FALSE value per row.", name), call. = FALSE)
+  as.logical(value)
+}
+
 #' Declare a CS-SEM measurement model with construct helpers
 #'
 #' Friendly front door for [cssem_model()]. Each construct is declared with
@@ -181,7 +304,8 @@ manifest <- function(indicator, reliability = 1, standardize = TRUE, keys = NULL
 #' model directly rather than through a fitted measurement model.
 #'
 #' @param ... Named construct declarations, each an [ordinal()],
-#'   [continuous()], [mixed_items()], or [manifest()] call.
+#'   [continuous()], [mixed_items()], or [manifest()] call, optionally wrapped
+#'   in [gated()] for skip logic.
 #' @param folds Number of cross-fitting folds. Must be at least two.
 #' @param preset Runtime preset. Use `"exploratory"` for lighter-weight model
 #'   defaults while iterating locally.
@@ -196,11 +320,13 @@ specify_measurement <- function(..., folds = 5L, preset = c("default", "explorat
   constructs <- list(...)
   if (!length(constructs) || is.null(names(constructs)) || any(names(constructs) == ""))
     stop("Every construct must be named, e.g. specify_measurement(Trust = ordinal(...)).", call. = FALSE)
-  bad <- !vapply(constructs, function(x) is.list(x) && !is.null(x$indicators) && !is.null(x$scales), logical(1))
-  if (any(bad)) stop("Each construct must be declared with ordinal() or continuous().", call. = FALSE)
+  is_higher <- vapply(constructs, inherits, logical(1), "cssem_higher_order")
+  bad <- !is_higher & !vapply(constructs, function(x) is.list(x) && !is.null(x$indicators) && !is.null(x$scales), logical(1))
+  if (any(bad)) stop("Each construct must be declared with ordinal(), continuous(), mixed_items(), manifest(), or higher_order().", call. = FALSE)
+  if (all(is_higher)) stop("Declare the first-order components of every higher_order() construct.", call. = FALSE)
   preset <- match.arg(preset)
   if (preset == "exploratory" && missing(folds)) folds <- 2L
-  .build_measurement(constructs, folds)
+  .attach_higher_order(.build_measurement(constructs[!is_higher], folds), constructs[is_higher])
 }
 
 #' Print a CS-SEM measurement model
@@ -212,5 +338,8 @@ specify_measurement <- function(..., folds = 5L, preset = c("default", "explorat
 print.cssem_model <- function(x, ...) {
   cat("CS-SEM measurement model (v", x$version, ")\n", sep = "")
   cat(length(x$constructs), "construct(s),", x$folds, "cross-fitting folds\n")
+  for (h in names(x$higher_order))
+    cat("Higher-order ", h, " <- ", paste(x$higher_order[[h]]$components, collapse = ", "),
+      if (isTRUE(x$higher_order[[h]]$equal_loadings)) " (equal loadings)" else "", "\n", sep = "")
   invisible(x)
 }

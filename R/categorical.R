@@ -43,7 +43,7 @@ marginal_contrast <- function(association, outcome, predictor, values,
     stop("predictor must name a declared main-effect structural predictor.", call. = FALSE)
   if (!is.numeric(values) || length(values) != 2L || any(!is.finite(values)))
     stop("values must be a finite numeric vector of length two (low, high).", call. = FALSE)
-  data <- if (is.null(newdata)) association$scores else newdata
+  data <- if (is.null(newdata)) association$scores[.equation_rows_of(association, outcome), , drop = FALSE] else newdata
   if (!is.data.frame(data) || !nrow(data)) stop("newdata must be a non-empty locked-score data frame.", call. = FALSE)
   required <- .prediction_constructs(model)
   if (!all(required %in% names(data)))
@@ -78,7 +78,7 @@ marginal_contrast <- function(association, outcome, predictor, values,
     dimnames = list(NULL, c("expected", names(probabilities))))
   if (resamples > 0L) {
     set.seed(seed)
-    training <- association$scores
+    training <- association$scores[.equation_rows_of(association, outcome), , drop = FALSE]
     for (b in seq_len(resamples)) {
       indices <- sample.int(nrow(training), nrow(training), replace = TRUE)
       bootstrap <- tryCatch({

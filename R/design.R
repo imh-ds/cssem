@@ -80,18 +80,49 @@
   as.integer(length(unique(cluster_ids)))
 }
 
+# Survey weights (design = list(weights = )): a column name or a vector over the
+# input rows, strictly positive and finite, returned normalised to mean one.
+.resolve_design_weights <- function(design, input_data) {
+  w <- if (is.null(design)) NULL else design[["weights"]]
+  if (is.null(w)) return(NULL)
+  if (length(w) == 1L && is.character(w)) {
+    if (!w %in% names(input_data)) stop(sprintf("design weights column '%s' is not in data.", w), call. = FALSE)
+    w <- input_data[[w]]
+  }
+  if (!is.numeric(w) || length(w) != nrow(input_data))
+    stop("design weights must be a column name or a numeric vector with one value per row of data.", call. = FALSE)
+  if (any(!is.finite(w) | w <= 0))
+    stop("design weights must be finite and strictly positive; drop rows with zero or missing weight first.", call. = FALSE)
+  as.numeric(w) / mean(w)
+}
+
+.weighted_moments <- function(x, w) {
+  ok <- is.finite(x) & is.finite(w)
+  if (sum(ok) < 2L) return(c(mean = NA_real_, var = NA_real_))
+  x <- x[ok]; w <- w[ok] / sum(w[ok])
+  m <- sum(w * x)
+  c(mean = m, var = sum(w * (x - m)^2) / (1 - sum(w^2)))
+}
+
+# Estimators that do not carry survey weights must say so rather than ignore them.
+.refuse_design_weights <- function(object, what) {
+  if (!is.null(object$design_weights) || !is.null(object$fit$design_weights))
+    stop(sprintf("%s does not support survey weights yet.", what), call. = FALSE)
+  invisible(object)
+}
+
 .reject_unsupported_design_fields <- function(design = NULL) {
   if (is.null(design)) return(invisible(NULL))
   if (!is.list(design) || is.null(names(design)) || any(!nzchar(names(design))))
     stop("design must be NULL or a named list of design metadata.", call. = FALSE)
   unsupported <- intersect(names(design), c(
-    "weights", "weight", "sampling_weights", "survey_weights", "strata", "fpc",
+    "weight", "sampling_weights", "survey_weights", "strata", "fpc",
     "finite_population_correction", "replicate_weights", "design_based_se",
     "design_based_standard_errors"
   ))
   if (length(unsupported)) {
     stop(sprintf(
-      "Unsupported survey design metadata (%s): survey weights, strata, finite-population corrections, replicate weights, and design-based standard errors are not implemented. respondent_weighting = \"information\" remains posterior-information weighting, not a survey weight.",
+      "Unsupported survey design metadata (%s): strata, finite-population corrections, replicate weights, and design-based standard errors are not implemented; survey weights are given as design = list(weights = ) and affect point estimates only. respondent_weighting = \"information\" remains posterior-information weighting, not a survey weight.",
       paste(unsupported, collapse = ", ")
     ), call. = FALSE)
   }

@@ -179,7 +179,7 @@
 # construct runs the identical sequence of operations as before generalizing
 # to continuous/mixed items -- this function is a strict superset of the
 # prior ordinal-only estimator, not a rewrite of it.
-.measurement_objective <- function(encoders, Y, nodes, prior_weights) {
+.measurement_objective <- function(encoders, Y, nodes, prior_weights, weights = NULL) {
   log_integrand <- matrix(log(prior_weights), nrow(Y), length(nodes), byrow = TRUE)
   for (j in seq_along(encoders)) {
     y <- Y[, j]; observed <- !is.na(y); e <- encoders[[j]]
@@ -196,44 +196,57 @@
   }
   max_log <- apply(log_integrand, 1L, max)
   value <- max_log + log(rowSums(exp(log_integrand - max_log)))
-  if (any(!is.finite(value))) Inf else -sum(value)
+  if (any(!is.finite(value))) Inf else -sum(if (is.null(weights)) value else weights * value)
+}
+
+# One EM M-step for every item of a construct, given a respondent-by-node
+# posterior over that construct's latent grid. Shared by the single-construct
+# estimator and the hierarchical (higher-order) estimator, which passes the
+# component's marginal posterior from the joint model.
+.update_item_encoders <- function(encoders, Y, nodes, posterior) {
+  statuses <- vector("list", length(encoders))
+  next_encoders <- lapply(seq_along(encoders), function(j) {
+    old <- encoders[[j]]; y <- Y[, j]
+    if (identical(old$type, "ordinal")) {
+      start <- c(log(old$a), .threshold_parameters(old$tau))
+      opt <- stats::optim(start, .ordinal_em_nll, nodes = nodes, y = y, posterior = posterior, k = old$k,
+        method = "BFGS", control = list(maxit = 100L))
+      statuses[[j]] <<- list(method = "BFGS", convergence = opt$convergence,
+        message = if (is.null(opt$message)) "" else opt$message, value = opt$value)
+      list(type = "ordinal", a = exp(opt$par[1L]),
+        tau = cumsum(c(opt$par[2L], exp(opt$par[-c(1L, 2L)]))), k = old$k)
+    } else {
+      updated <- .continuous_em_update(nodes, y, posterior)
+      statuses[[j]] <<- list(method = "weighted_least_squares", convergence = 0L,
+        message = "", value = NA_real_)
+      updated
+    }
+  })
+  list(encoders = next_encoders, statuses = statuses)
 }
 
 .fit_construct_mml <- function(Y, scales, k, iterations = 30L,
-                               nodes = seq(-4, 4, length.out = 31L), tolerance = 1e-3) {
+                               nodes = seq(-4, 4, length.out = 31L), tolerance = 1e-3, weights = NULL) {
   prior_weights <- stats::dnorm(nodes); prior_weights <- prior_weights / sum(prior_weights)
   starter <- apply(Y, 2L, function(y) (y - mean(y, na.rm = TRUE)) / .safe_scale(y))
   z <- rowMeans(starter, na.rm = TRUE); z[!is.finite(z)] <- 0; z <- as.numeric(scale(z))
   encoders <- lapply(seq_len(ncol(Y)), function(j)
     if (scales[j] == "ordinal") .fit_ordinal(z, Y[, j], k[j]) else .fit_continuous(z, Y[, j]))
   converged <- FALSE
-  objective_trace <- .measurement_objective(encoders, Y, nodes, prior_weights)
+  objective_trace <- .measurement_objective(encoders, Y, nodes, prior_weights, weights)
   optimizer_trace <- list()
   for (step in seq_len(iterations)) {
     posterior <- .eap_posterior(encoders, Y, nodes, prior_weights)
-    statuses <- vector("list", length(encoders))
-    next_encoders <- lapply(seq_along(encoders), function(j) {
-      old <- encoders[[j]]; y <- Y[, j]
-      if (identical(old$type, "ordinal")) {
-        start <- c(log(old$a), .threshold_parameters(old$tau))
-        opt <- stats::optim(start, .ordinal_em_nll, nodes = nodes, y = y, posterior = posterior, k = old$k,
-          method = "BFGS", control = list(maxit = 100L))
-        statuses[[j]] <<- list(method = "BFGS", convergence = opt$convergence,
-          message = if (is.null(opt$message)) "" else opt$message, value = opt$value)
-        list(type = "ordinal", a = exp(opt$par[1L]),
-          tau = cumsum(c(opt$par[2L], exp(opt$par[-c(1L, 2L)]))), k = old$k)
-      } else {
-        updated <- .continuous_em_update(nodes, y, posterior)
-        statuses[[j]] <<- list(method = "weighted_least_squares", convergence = 0L,
-          message = "", value = NA_real_)
-        updated
-      }
-    })
+    # Survey weights multiply each respondent's contribution to the M-step;
+    # the E-step posteriors stay per respondent.
+    if (!is.null(weights)) posterior <- posterior * weights
+    updated <- .update_item_encoders(encoders, Y, nodes, posterior)
+    next_encoders <- updated$encoders; statuses <- updated$statuses
     delta <- max(vapply(seq_along(encoders), function(j) {
       max(abs(.encoder_params(encoders[[j]]) - .encoder_params(next_encoders[[j]])))
     }, numeric(1)))
     encoders <- next_encoders
-    objective_trace <- c(objective_trace, .measurement_objective(encoders, Y, nodes, prior_weights))
+    objective_trace <- c(objective_trace, .measurement_objective(encoders, Y, nodes, prior_weights, weights))
     optimizer_trace[[step]] <- statuses
     if (delta < tolerance) { converged <- TRUE; break }
   }
@@ -268,12 +281,17 @@
 }
 
 .fit_encoder <- function(data, spec, iterations = 6L, category_levels = NULL,
-                         tolerance = 1e-3, nodes = seq(-4, 4, length.out = 31L)) {
+                         tolerance = 1e-3, nodes = seq(-4, 4, length.out = 31L), weights = NULL) {
   if (identical(spec$scales[[1L]], "manifest")) {
     y <- .as_numeric_values(data[[spec$indicators]], "manifest"); if (spec$keys[[1L]] < 0) y <- -y
     standardize <- isTRUE(spec$standardize)
     center <- if (standardize) mean(y, na.rm = TRUE) else 0
     sc <- if (standardize) .safe_scale(y) else 1
+    if (standardize && !is.null(weights)) {
+      moments <- .weighted_moments(y, weights)
+      center <- moments[["mean"]]; sc <- sqrt(moments[["var"]])
+      if (!is.finite(sc) || sc <= 0) sc <- 1
+    }
     return(list(type = "manifest", indicators = spec$indicators, key = spec$keys[[1L]],
       standardize = standardize, center = center, scale = sc,
       estimator = "manifest", converged = NA, iterations = 0L,
@@ -285,7 +303,7 @@
   Y <- do.call(cbind, lapply(items, `[[`, "y")); colnames(Y) <- spec$indicators
   k <- vapply(items, function(x) if (is.null(x$levels)) NA_integer_ else length(x$levels), integer(1))
   fitted <- .fit_construct_mml(Y, spec$scales, k = k, iterations = max(8L, iterations * 2L),
-    nodes = nodes, tolerance = tolerance)
+    nodes = nodes, tolerance = tolerance, weights = weights)
   estimator <- if (all(spec$scales == "ordinal")) "marginal_graded_response"
     else if (all(spec$scales == "continuous")) "marginal_linear_factor"
     else "marginal_mixed"

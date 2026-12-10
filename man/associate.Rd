@@ -23,7 +23,8 @@ associate(
   level = 0.95,
   missing_policy = c("complete", "error"),
   fixed_shapes = NULL,
-  constraints = NULL
+  constraints = NULL,
+  effect_level = c("total", "within", "between")
 )
 }
 \arguments{
@@ -69,7 +70,7 @@ sensitivity analysis). Constructs not named keep the posterior (or
 asserted) reliability carried on \code{fit}; when no reliability is available
 the corrected estimate is omitted rather than reported uncorrected.}
 
-\item{eiv_bootstrap}{Number of percentile-bootstrap replicates for the
+\item{eiv_bootstrap}{Number of bootstrap replicates for the
 corrected-estimate interval, standard error, and p-value. Zero (the
 default) disables all three. Use a large number (999 or more) when
 reporting p-values. See the section on corrected-path p-values.}
@@ -102,6 +103,20 @@ constrained coefficient of every edge as \code{naive_estimate} and no corrected
 estimates, standard errors, or p-values; the causal functions refuse it,
 and \code{\link[=group_comparison]{group_comparison()}} applies the constraints within each group. See
 \code{\link[=cssem_constraint]{cssem_constraint()}} for details.}
+
+\item{effect_level}{\code{"total"} (default) uses the locked scores as they are.
+\code{"within"} centers every score on its cluster mean (clusters given to
+\code{\link[=fit_states]{fit_states()}}) and re-derives reliability from the measurement error
+variance relative to the within-cluster variance, so effects describe
+variation inside clusters and are not mixed with between-cluster
+differences. With clusters, corrected-effect intervals resample whole
+clusters, and \verb{$cluster_structure} reports cluster counts, sizes, and each
+score's intraclass correlation. \code{"between"} regresses cluster means (one
+row per cluster, at least six clusters) and removes from the variances
+and the predictor-outcome covariance the within-cluster share each mean
+carries (within-cluster variance or covariance over the harmonic mean
+cluster size); no interactions; it describes differences among
+clusters, not people. Neither level supports gated constructs.}
 }
 \value{
 An object of class \code{cssem_association}.
@@ -113,12 +128,14 @@ selection is repeated cross-validation only; it does not make causal claims.
 \section{Corrected-path p-values}{
 
 With \code{eiv_bootstrap} above zero, \code{corrected_effects} reports \code{corrected_se}
-(the standard deviation of the bootstrap draws) and \code{corrected_p}, a
-two-sided percentile-bootstrap p-value for a zero corrected coefficient:
-twice the smaller share of draws on either side of zero, with one added to
-the numerator count and denominator. The smallest attainable value is
-\code{2 / (eiv_bootstrap + 1)}. It uses the same draws as the interval, so the two
-agree about zero apart from borderline cases. Because
+(the standard deviation of the bootstrap draws) and \code{corrected_p}, the
+two-sided p-value for a zero corrected coefficient that inverts the
+interval: the level at which the interval's endpoint reaches zero. The
+interval is BCa (bias-corrected and accelerated, with a jackknife
+acceleration) stretched about the estimate, keeping its asymmetry, until its
+mean half-width is at least t(n - k - 1) times \code{corrected_se}; percentile
+intervals were too narrow at small n. The smallest attainable p-value is
+\code{2 / (eiv_bootstrap + 1)}. Because
 \code{latent_standardized_estimate} is the corrected estimate times a positive
 constant, the same p-value applies to it.
 

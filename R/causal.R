@@ -255,12 +255,16 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   estimand <- match.arg(estimand)
   flexible <- estimand %in% c("adjusted_dml", "adjusted_ame")
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
+  .refuse_design_weights(association, "causal_effect()")
+  .refuse_level_effects(association, "causal_effect()")
   .refuse_constrained(association, "causal_effect")
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
   constructs <- c(treatment, outcome, adjust)
   if (!all(constructs %in% names(scores))) stop("treatment, outcome, and adjust must be locked construct names.", call. = FALSE)
   if (treatment %in% c(outcome, adjust) || outcome %in% adjust) stop("treatment, outcome, and adjust must be distinct.", call. = FALSE)
+  .refuse_higher_order_overlap(association, constructs, "causal_effect")
+  .refuse_gated_causal(association, constructs, "causal_effect")
   design_audit <- NULL
   if (!is.null(design)) {
     if (!inherits(design, "cssem_causal_design")) stop("design must be a cssem_causal_design.", call. = FALSE)
