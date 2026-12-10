@@ -1,4 +1,4 @@
-# cssem (development version)
+# cssem 0.6.0 (2026-12-09)
 
 ## Survey weights, point estimates (2026-12-09)
 
@@ -9,9 +9,6 @@
   design; the association says so and reports the Kish effective sample size.
   Only linear paths with Gaussian outcomes are supported; the other estimators
   refuse weighted fits.
-* Fixed: `effect_level = "between"` did not remove the within-cluster
-  covariance carried by cluster means (bias up to +.76 in calibration).
-  It now does.
 
 ## Unique effects for gated equations (2026-12-09)
 

@@ -2,7 +2,7 @@ cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 title: "cssem: Cross-Fitted Construct-State Structural Equation Modeling"
 type: software
-version: 0.5.0
+version: 0.6.0
 license: GPL-3.0-or-later
 repository-code: "https://github.com/imh-ds/cssem"
 authors:
