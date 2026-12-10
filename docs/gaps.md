@@ -1185,6 +1185,10 @@ estimator, passed all 41 gated cells against gates of plus or minus two Monte
 Carlo standard errors.
 Design: Relay task CSEM-29.
 
+**Gated outcomes (2026-12-10):** run 48495952259 (tag
+`unique-effects-gated-20261209`) passed 11 of 12 cells. Open limit: component
+latent coverage .895 at n = 500, gate rate .3, delta .3.
+
 ## Features that should not be copied mechanically
 
 | Familiar SEM feature | Current recommendation |
