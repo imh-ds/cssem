@@ -196,8 +196,8 @@ mediator, or moderator. Paths between it and its own components are rejected,
 because that relationship is measurement, not structure. So is using both as
 predictors of the same outcome: the coefficients would not be interpretable.
 Components that do not appear in the structure need not be listed in `order`.
-A first round of recovery and coverage simulations led to revisions that have
-not yet been re-validated; see [`capabilities.md`](../docs/capabilities.md).
+Simulations found the structural effect unbiased, with some limits at small
+samples and weak loadings; see [`capabilities.md`](../docs/capabilities.md).
 
 ## Unique effects beyond the construct
 
@@ -232,6 +232,7 @@ factors rather than one item with a specific effect. For a higher-order block,
 the component rows also report `latent_estimate`, the specific factor's effect
 on the latent outcome. In simulation the omnibus and per-unit tests held their
 nominal type I error, and component intervals covered at their nominal rate.
+Those simulations did not include gated outcomes (next section).
 
 ## Constructs asked of only some respondents
 

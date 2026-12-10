@@ -43,6 +43,22 @@ statuses; `causal_validation_manifest()` supplies independent score-level
 validation scenarios. Neither a passing graph audit nor an `assumed` status
 verifies the substantive assumptions for a study.
 
+Beyond the basic workflow, the package also covers:
+
+- **Higher-order constructs:** `higher_order()` estimates a second-order state
+  jointly with its first-order components.
+- **Unique effects:** `unique_effects()` asks whether an item or component
+  relates to an outcome beyond its construct.
+- **Skip logic:** `gated(items, given = ~ condition)` declares a block asked
+  only of some respondents; each equation uses the rows that were asked.
+- **Clustered data (experimental):** `associate(effect_level = "within")` or
+  `"between"`.
+- **Survey weights (experimental):** `fit_states(design = list(weights = ))`
+  gives weighted point estimates; intervals ignore the sampling design.
+
+Each has limits, listed in the [capabilities and evidence
+table](docs/capabilities.md).
+
 The structural selector compares declared linear, monotone, and smooth shapes
 using repeated cross-validation. It retains at most one nonlinear edge per
 outcome. Formula interactions such as `A:B` are explicit product terms; the
@@ -65,9 +81,9 @@ can continue from those stored results. Bootstrap refits and raw-item
 measurement diagnostics require a fit made with `retain_data = TRUE`.
 
 CS-SEM does not fit a global covariance-structure SEM. It does not report
-chi-square, CFI/TLI, RMSEA, or SRMR, and it does not currently fit formative or
-higher-order constructs, cross-loadings, correlated item errors, or simultaneous
-feedback models. These are method boundaries, not missing names for predictive
+chi-square, CFI/TLI, RMSEA, or SRMR, and it does not currently fit formative
+constructs, higher-order structures beyond two levels, cross-loadings,
+correlated item errors, or simultaneous feedback models. These are method boundaries, not missing names for predictive
 metrics.
 
 The released ordinal measurement envelope and selector evidence cover named

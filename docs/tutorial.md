@@ -263,6 +263,202 @@ outer
 #>   held-out metrics: outer_test; selection metrics: internal_selection
 ```
 
+## Higher-order constructs
+
+A higher-order construct is a latent state that drives several first-order
+constructs, such as overall wellbeing driving emotional, social, and
+psychological wellbeing. `higher_order()` declares one from first-order
+constructs in the same `specify_measurement()` call. The block is estimated
+jointly: the higher-order state and its components share one marginal-likelihood
+measurement model, so their locked scores, reliabilities, and errors-in-variables
+corrections are consistent with each other. This differs from scoring the
+components first and then treating those scores as indicators, which carries
+their measurement error into the second-order loadings.
+
+
+``` r
+make_wellbeing_data <- function(n, seed) {
+  set.seed(seed)
+  wellbeing <- stats::rnorm(n)
+  component <- function(loading) loading * wellbeing + sqrt(1 - loading^2) * stats::rnorm(n)
+  items <- function(state, prefix) {
+    out <- sapply(1:3, function(j) item5(state + stats::rnorm(n, sd = .6)))
+    colnames(out) <- paste0(prefix, 1:3)
+    out
+  }
+  data.frame(items(component(.8), "emo"), items(component(.7), "soc"),
+    items(component(.6), "psy"))
+}
+wellbeing_data <- make_wellbeing_data(200L, 31L)
+wellbeing_model <- specify_measurement(
+  Emotional = ordinal("emo1", "emo2", "emo3"),
+  Social = ordinal("soc1", "soc2", "soc3"),
+  Psychological = ordinal("psy1", "psy2", "psy3"),
+  Wellbeing = higher_order("Emotional", "Social", "Psychological"),
+  folds = 2
+)
+wellbeing_fit <- fit_states(wellbeing_model, wellbeing_data, seed = 32, iterations = 4)
+measurement_parameters(wellbeing_fit, "Wellbeing")
+#> CS-SEM measurement parameters: 3 row(s)
+#>  construct          item        scale            parameter  estimate
+#>  Wellbeing     Emotional higher_order higher_order_loading 0.7308658
+#>  Wellbeing        Social higher_order higher_order_loading 0.6567631
+#>  Wellbeing Psychological higher_order higher_order_loading 0.6964870
+#>                                                                                 units
+#>  standardized second-order loading (correlation of component with higher-order state)
+#>  standardized second-order loading (correlation of component with higher-order state)
+#>  standardized second-order loading (correlation of component with higher-order state)
+wellbeing_fit$higher_order_local_fit
+#>   higher_order component_a   component_b implied_correlation
+#> 1    Wellbeing   Emotional        Social           0.4800057
+#> 2    Wellbeing   Emotional Psychological           0.5090386
+#> 3    Wellbeing      Social Psychological           0.4574270
+#>   saturated_correlation    residual         se          z degrees_of_freedom
+#> 1             0.4931860 -0.01318029 0.06190738 -0.2129034                  0
+#> 2             0.5215276 -0.01248898 0.05996614 -0.2082673                  0
+#> 3             0.4707640 -0.01333704 0.06550462 -0.2036045                  0
+#>   informative flagged
+#> 1       FALSE   FALSE
+#> 2       FALSE   FALSE
+#> 3       FALSE   FALSE
+```
+
+`measurement_parameters()` reports each component's second-order loading. The
+local fit table compares the correlation each pair of components should have
+under the higher-order model with a saturated estimate; a residual is flagged
+when it exceeds .10 and is larger than sampling error would explain. With three components and free loadings the model reproduces every
+correlation, so the table has no degrees of freedom and flags nothing. The check
+becomes informative with four or more components, or three with
+`equal_loadings = TRUE`. A two-component block requires `equal_loadings = TRUE`.
+
+In the structural model, a higher-order construct can be a predictor, outcome,
+mediator, or moderator. Paths between it and its own components are rejected,
+because that relationship is measurement, not structure. So is using both as
+predictors of the same outcome: the coefficients would not be interpretable.
+Components that do not appear in the structure need not be listed in `order`.
+Simulations found the structural effect unbiased, with some limits at small
+samples and weak loadings; see [`capabilities.md`](capabilities.md).
+
+## Unique effects beyond the construct
+
+Sometimes the question is whether one item, or one component of a higher-order
+construct, relates to the outcome beyond what the construct carries.
+`unique_effects()` answers it for a fitted association. For items, each item's
+leave-one-item-out predictive residual is added to the outcome's equation next
+to the construct score; for higher-order blocks, each component's specific
+factor is. The item path re-fits the measurement model within each fold, so it
+needs a fit made with `retain_data = TRUE`, a Gaussian outcome, and linear main
+effects.
+
+
+``` r
+fit_items <- fit_states(model, survey_data, seed = 23, iterations = 6,
+  diagnostics = FALSE, missing_policy = "partial")
+association_items <- associate(fit_items, structure, structural_repeats = 1,
+  shadow_scope = "temporal", seed = 24)
+unique_effects(association_items, construct = "Trust")
+#> CS-SEM unique effects beyond the construct
+#>  outcome construct       unit level coefficient ci_low ci_high p_holm
+#>  Loyalty     Trust  (omnibus)  item          NA     NA      NA  0.733
+#>  Loyalty     Trust    trust_1  item     0.00969 -0.169   0.188  1.000
+#>  Loyalty     Trust    trust_2  item    -0.06281 -0.253   0.128  1.000
+#>  Loyalty     Trust trust_time  item     0.04625 -0.117   0.210  1.000
+#>  delta_r2_heldout multidimensionality_flag    status
+#>          -0.04441                       NA available
+#>          -0.03491                    FALSE available
+#>          -0.02698                    FALSE available
+#>          -0.00308                    FALSE available
+#> 
+#> Item coefficients are per SD of the item's leave-one-item-out residual (outcome standardized).
+#> They mix specific content with random error, so they are lower bounds, not disattenuated effects.
+#> A flagged item (local-dependence correlation >= .15 with another item) may indicate a second dimension.
+#> 
+#> (omnibus) rows test whether the block adds anything beyond the construct. Per-unit rows are
+#> estimated one at a time; when one unit has an effect, siblings show small opposite-signed estimates.
+#> Results are associational.
+```
+
+Read the `(omnibus)` row first. It tests whether the block adds anything beyond
+the construct, and it is the question the data can answer. A construct score
+plus one term per item has one more term than the block has dimensions of
+information, so the per-item rows are estimated one at a time. Each is a valid
+test that the outcome depends on the items only through the construct, but when
+one item does carry an effect, its siblings show small opposite-signed
+estimates. An item coefficient is an observed residual association. It is not a
+disattenuated effect of the item's specific factor, and it is not causal.
+`multidimensionality_flag` marks items whose residuals stay correlated after
+the model's own dependence is removed, a sign that the construct may be two
+factors rather than one item with a specific effect. For a higher-order block,
+the component rows also report `latent_estimate`, the specific factor's effect
+on the latent outcome. In simulation the omnibus and per-unit tests held their
+nominal type I error, and component intervals covered at their nominal rate.
+Those simulations did not include gated outcomes (next section).
+
+## Constructs asked of only some respondents
+
+Surveys often ask a block only when an earlier answer makes it relevant: the
+satisfaction items about a product only of people who use it. Those skipped
+answers are not missing at random; they do not exist. Wrap the declaration in
+`gated()` and give the condition as a one-sided formula on observed columns.
+
+
+``` r
+set.seed(31)
+n <- 300
+interest <- rnorm(n)
+use <- as.integer(.8 * interest + rnorm(n) > 0)
+satisfaction <- .4 * interest + sqrt(.84) * rnorm(n)
+item <- function(z) cut(.8 * z + rnorm(n, sd = .6), c(-Inf, -1.5, -.5, .5, 1.5, Inf), labels = FALSE)
+gated_data <- data.frame(i1 = item(interest), i2 = item(interest), i3 = item(interest), use = use,
+  s1 = item(satisfaction), s2 = item(satisfaction), s3 = item(satisfaction))
+gated_data[use == 0, c("s1", "s2", "s3")] <- NA
+gated_model <- specify_measurement(
+  Interest = ordinal("i1", "i2", "i3"),
+  Use = manifest("use"),
+  Satisfaction = gated(ordinal("s1", "s2", "s3"), given = ~ use == 1),
+  folds = 3
+)
+gated_fit <- fit_states(gated_model, gated_data, seed = 32, iterations = 4, diagnostics = FALSE)
+gated_association <- associate(gated_fit, specify_structure(Use ~ Interest, Satisfaction ~ Interest),
+  structural_repeats = 1, seed = 33)
+gated_association
+#> CS-SEM associational fit: 2 declared outcome(s); causal interpretation disabled
+#>   Satisfaction: fitted on respondents with use == 1 (n = 162 of 300); estimates are conditional on being asked
+```
+
+Each equation uses the rows where its constructs were asked, and the printout
+names that population. `Use ~ Interest` uses every row; `Satisfaction ~
+Interest` uses only the users, and its effect describes them, not what
+non-users would have said. Rows skipped by design appear in
+`sample_accounting()` as `skipped`, apart from nonresponse. A predictor built
+from the gate column itself (here `Use` in the satisfaction equation) is
+refused, because within the users it is constant. Indirect effects combine
+paths only within one shared population, and causal estimands refuse gated
+constructs.
+
+One rule is worth knowing. A respondent who was asked a gated block but
+answered none of it leaves every equation, also the ones that do not involve
+that block. If such nonresponse depends on another construct, those equations
+describe the respondents who stayed rather than everyone. `sample_accounting()`
+shows how many rows were set aside and why, so compare it with your sampling
+frame before generalizing.
+
+## Respondents in clusters, and survey weights
+
+Give `fit_states()` the cluster column (`cluster = "school"`) and
+`associate()` resamples whole clusters for its intervals. `effect_level =
+"within"` then estimates relations among people inside the same cluster, and
+`effect_level = "between"` relations among cluster averages; the two can
+differ in sign, and the default mixes them. `$cluster_structure` reports the
+intraclass correlations, which tell you whether the distinction matters.
+Between-cluster estimates are noisy when clusters are few or small and the
+intraclass correlation is low.
+
+Survey weights are given as `fit_states(design = list(weights = "w"))`. They
+affect point estimates only: intervals and p-values do not account for strata
+or the sampling design, and the printout says so. Only linear paths are
+supported.
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

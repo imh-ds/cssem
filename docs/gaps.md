@@ -595,7 +595,8 @@ unit-level ledgers through measurement,
 association, and derived-effect results. Unsupported survey weights, strata,
 finite-population corrections, replicate weights, and design-based standard
 errors fail with an explicit message; `respondent_weighting = "information"`
-remains posterior-information weighting.
+remains posterior-information weighting. (Since 0.6.0, plain `weights` are
+accepted for point estimates of linear Gaussian paths; the rest still fail.)
 
 This closes the P2 cluster-aware workflow only. The implementation does not
 estimate within/between latent states, longitudinal alignment, growth or random
