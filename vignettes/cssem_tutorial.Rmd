@@ -232,7 +232,9 @@ factors rather than one item with a specific effect. For a higher-order block,
 the component rows also report `latent_estimate`, the specific factor's effect
 on the latent outcome. In simulation the omnibus and per-unit tests held their
 nominal type I error, and component intervals covered at their nominal rate.
-Those simulations did not include gated outcomes (next section).
+A separate run on gated outcomes (next section) found the same, except that
+component intervals were too narrow when only about 150 of 500 respondents were
+asked.
 
 ## Constructs asked of only some respondents
 

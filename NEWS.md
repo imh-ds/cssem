@@ -14,7 +14,11 @@
 
 * `unique_effects()` now handles outcome equations fitted on a gated
   population: it uses only that equation's rows, so the effects describe the
-  eligible respondents. This case has not been calibrated by simulation yet.
+  eligible respondents. In run 48495952259 (200 replications per
+  cell, gate rates .3 and .5, n 500 and 1000) 11 of 12 cells pass: type I error
+  is .041 to .074 for items, .036 to .071 for components and .030 to .075 for
+  the omnibus test. The failing cell is component coverage at n = 500, gate
+  rate .3 and a nonzero effect (.895).
   `group_comparison()` still declines gated equations.
 
 ## Multilevel interim (2026-12-09)
