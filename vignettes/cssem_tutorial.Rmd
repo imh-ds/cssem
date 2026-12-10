@@ -279,6 +279,22 @@ describe the respondents who stayed rather than everyone. `sample_accounting()`
 shows how many rows were set aside and why, so compare it with your sampling
 frame before generalizing.
 
+## Respondents in clusters, and survey weights
+
+Give `fit_states()` the cluster column (`cluster = "school"`) and
+`associate()` resamples whole clusters for its intervals. `effect_level =
+"within"` then estimates relations among people inside the same cluster, and
+`effect_level = "between"` relations among cluster averages; the two can
+differ in sign, and the default mixes them. `$cluster_structure` reports the
+intraclass correlations, which tell you whether the distinction matters.
+Between-cluster estimates are noisy when clusters are few or small and the
+intraclass correlation is low.
+
+Survey weights are given as `fit_states(design = list(weights = "w"))`. They
+affect point estimates only: intervals and p-values do not account for strata
+or the sampling design, and the printout says so. Only linear paths are
+supported.
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

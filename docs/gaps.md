@@ -602,6 +602,16 @@ estimate within/between latent states, longitudinal alignment, growth or random
 effects, multilevel likelihoods, or survey-design standard errors. Those P3
 estimands require the separate design listed below.
 
+**Interim within/between effects (2026-12-09, experimental):**
+`associate(effect_level = "within" | "between")` decomposes the locked scores
+by cluster means. This is not multilevel SEM. Calibration run 48439607852 (200
+replications per cell) passed 23 of 24 within cells and 14 of 16 gated between
+cells. Open limits, all with 5 rows per cluster: between bias -.059 (150
+clusters, ICC .1) and -.070 with coverage .887 (60 clusters, ICC .1); within
+bias -.036 (30 clusters, ICC .3). Between effects at 30 clusters are not gated
+and are often too imprecise to use. Random slopes, cluster-level predictors,
+longitudinal models and between-level mediation or moderation remain P3.
+
 **Tracking commits:** `16d38f2`, `e0cbd83`, `1bf4727`, `2118ff5`, `5556996`.
 
 **Plan:** [G9 cluster-aware analysis and repeated observations implementation plan](superpowers/plans/2026-09-21-g9-cluster-aware-analysis.md)

@@ -25,11 +25,19 @@
   level supports gated constructs, constraints or categorical outcomes.
 * `indirect_effect()` and the moderation functions resample whole clusters in
   their bootstraps for clustered associations.
-* Local check, 60 and 30 replications at 60 clusters of 10: the within
-  estimate is unbiased (bias about 0) and the between estimate is about .02
-  high; intervals covered every time, so they are conservative (between
-  intervals about twice the empirical 95% width). A CI-scale calibration run
-  is still to do.
+* Calibration (GitHub Actions run 48439607852, 200 replications per cell;
+  30, 60 and 150 clusters of 5 or 20; ICC .1 and .3; null effects, or .4
+  within and -.4 between): 23 of 24 within cells pass and 14 of 16 gated
+  between cells pass (bias below .03, coverage and type I error within two
+  Monte Carlo standard errors). The three failures all have 5 per cluster:
+  between effects at ICC .1 are biased by -.059 at 150 clusters and -.070
+  at 60 clusters (coverage .887), and the within effect at 30 clusters and
+  ICC .3 is biased by -.036.
+* Between effects at 30 clusters (8 cells) are reported but not gated, and
+  some are poor: with 5 per cluster and ICC .1 about a fifth of replications
+  gave no estimate, the null cell had bias -.17, and intervals were about 4
+  wide. Between effects need many clusters and more than a handful of rows
+  in each; only sizes 5 and 20 were tested.
 * With clusters given to `fit_states()`, corrected-effect intervals now
   resample whole clusters (and the BCa jackknife leaves out whole clusters)
   instead of single rows; before, they ignored the dependence among rows of
