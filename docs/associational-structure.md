@@ -36,8 +36,13 @@ An interaction must be written explicitly with formula A:B syntax. The
 selector does not discover undeclared interactions, feedback loops, or latent
 interactions, and shape markers cannot wrap an interaction. Gaussian outcomes
 are the default. Explicit binomial and ordinal outcomes are available, with
-linear main effects only; categorical outcomes do not support EIV correction,
-information weighting, or constrained paths.
+linear main effects (declared with `linear()`) and `A:B` interactions;
+categorical outcomes do not support EIV correction, information weighting, or
+constrained paths. An interaction on a categorical outcome is on the log-odds
+scale and its accuracy has not been checked by simulation.
+`marginal_contrast()` and `plot_data(type = "curve", at = ...)` read it on the
+outcome scale; `conditional_slopes()`, the indirect-effect, causal and group
+comparison functions refuse it.
 
 For eligible Gaussian linear, monotone, and product terms, associate() can
 report a reliability-based errors-in-variables correction. It corrects

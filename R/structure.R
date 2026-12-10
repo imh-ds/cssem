@@ -495,34 +495,59 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   result
 }
 
+# Categorical outcomes take main effects as straight lines and declared
+# interactions as products of the two locked scores.
+.categorical_shapes_ok <- function(shapes) {
+  all(vapply(names(shapes), function(predictor) {
+    shape <- shapes[[predictor]]
+    if (inherits(shape, "cssem_effect")) shape <- shape$shape
+    # An interaction is always the product, whatever its declared policy says.
+    .is_interaction(predictor) || identical(shape, "linear")
+  }, logical(1)))
+}
+
+# Predictor columns for a categorical model, one per structural predictor. The
+# columns get plain names so that a formula cannot read "A:B" as its own term.
+.categorical_columns <- function(data, predictors) {
+  # An intercept-only model has no columns to build.
+  if (!length(predictors)) return(matrix(numeric(), nrow(data), 0L, dimnames = list(NULL, character())))
+  columns <- .predictor_matrix(data, predictors)
+  dimnames(columns) <- list(NULL, paste0("cssem_term", seq_along(predictors)))
+  columns
+}
+
 .fit_shape_model <- function(data, outcome, shapes, family = NULL, weights = NULL) {
   family <- .structural_family(family)
   if (family$family != "gaussian") {
-    invalid <- names(shapes)[vapply(shapes, function(shape) !identical(shape, "linear"), logical(1))]
-    if (length(invalid) || any(vapply(names(shapes), .is_interaction, logical(1))))
-      stop("Categorical structural outcomes only support linear main-effect shapes.", call. = FALSE)
+    if (!.categorical_shapes_ok(shapes))
+      stop("Categorical structural outcomes only support linear main effects and interactions.", call. = FALSE)
     response <- .validate_structural_response(data, outcome, family)
     predictors <- names(shapes)
-    design <- cbind(`(Intercept)` = 1, as.matrix(data[, predictors, drop = FALSE]))
+    columns <- .categorical_columns(data, predictors)
+    infos <- stats::setNames(lapply(predictors, function(x) if (.is_interaction(x))
+      list(shape = "product", terms = .interaction_terms(x)) else list(shape = "linear")), predictors)
     if (family$family == "binomial") {
+      design <- cbind(1, columns); colnames(design) <- c("(Intercept)", predictors)
       fitted <- stats::glm.fit(design, response$values, family = stats::binomial(link = family$link))
       coefficient <- fitted$coefficients; names(coefficient) <- colnames(design)
       return(list(outcome = outcome, shapes = shapes,
-        infos = stats::setNames(lapply(predictors, function(x) list(shape = "linear")), predictors),
+        infos = infos,
         coefficient = coefficient, maps = stats::setNames(as.list(seq.int(2L, ncol(design))), predictors),
         coefficient_se = .categorical_coefficient_se(family, fitted, predictors),
         family = family, levels = response$levels, categorical_fit = fitted,
         predictor_names = predictors))
     }
     frame <- data.frame(.cssem_response = ordered(response$values, levels = response$levels),
-      data[, predictors, drop = FALSE], check.names = FALSE)
-    formula <- stats::reformulate(predictors, response = ".cssem_response")
+      columns, check.names = FALSE)
+    formula <- stats::reformulate(as.character(colnames(columns)), response = ".cssem_response")
     fitted <- MASS::polr(formula, data = frame, Hess = TRUE, method = "logistic", model = TRUE)
     coefficient <- fitted$coefficients; names(coefficient) <- predictors
+    coefficient_se <- .categorical_coefficient_se(family, fitted, colnames(columns))
+    names(coefficient_se) <- predictors
     return(list(outcome = outcome, shapes = shapes,
-      infos = stats::setNames(lapply(predictors, function(x) list(shape = "linear")), predictors),
+      infos = infos,
       coefficient = coefficient, maps = stats::setNames(as.list(seq_along(predictors)), predictors),
-      coefficient_se = .categorical_coefficient_se(family, fitted, predictors),
+      coefficient_se = coefficient_se,
       family = family, levels = response$levels, categorical_fit = fitted,
       predictor_names = predictors))
   }
@@ -559,14 +584,16 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   type <- match.arg(type)
   family <- .structural_family(model$family)
   if (family$family != "gaussian") {
-    design <- cbind(`(Intercept)` = 1, as.matrix(data[, model$predictor_names, drop = FALSE]))
+    columns <- .categorical_columns(data, model$predictor_names)
     if (family$family == "binomial") {
       coefficient <- model$categorical_fit$coefficients
-      eta <- drop(design %*% coefficient)
+      eta <- drop(cbind(1, columns) %*% coefficient)
       probability <- cbind(`0` = 1 - stats::plogis(eta), `1` = stats::plogis(eta))
     } else {
       probability <- as.matrix(stats::predict(model$categorical_fit,
-        newdata = data, type = "probs"))
+        newdata = as.data.frame(columns), type = "probs"))
+      # predict() drops a single row to a plain vector.
+      if (nrow(columns) == 1L) probability <- t(probability)
       probability <- probability[, as.character(model$levels), drop = FALSE]
     }
     expected <- drop(probability %*% as.numeric(model$levels))
@@ -1285,9 +1312,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       stop("categorical structural outcomes do not support reliability/EIV correction or information weighting.", call. = FALSE)
     for (outcome in categorical_outcomes) {
       declared_shapes <- if (is.null(fixed_shapes)) structure$effects[[outcome]] else fixed_shapes[[outcome]]
-      if (any(vapply(declared_shapes, function(x) !identical(if (inherits(x, "cssem_effect")) x$shape else x, "linear"), logical(1))) ||
-          any(vapply(names(declared_shapes), .is_interaction, logical(1))))
-        stop("Categorical structural outcomes only support linear main-effect shapes.", call. = FALSE)
+      if (!.categorical_shapes_ok(declared_shapes))
+        stop("Categorical structural outcomes only support linear main effects and interactions; declare each main effect with linear().", call. = FALSE)
     }
   }
   score_row_ids <- if (!is.null(fit$row_ids)) as.integer(fit$row_ids) else seq_len(nrow(scores))
@@ -1529,7 +1555,6 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     # Declared interaction predictors enter as fixed linear-by-linear product
     # terms; only main-effect predictors are shape-searched.
     baseline_shapes <- stats::setNames(vapply(predictors, function(p) if (.is_interaction(p)) "product" else "linear", character(1)), predictors)
-    if (categorical) baseline_shapes[] <- "linear"
     baseline <- .cv_shape_candidate(scores, outcome, baseline_shapes, fold_sets, family)
     nonlinear <- list(); candidate_meta <- list()
     for (predictor in predictors) if (!categorical && !.is_interaction(predictor)) for (shape in setdiff(.shape_candidates(policies[[predictor]]$shape, spline_df), "linear")) {

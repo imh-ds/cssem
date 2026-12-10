@@ -257,6 +257,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   .refuse_design_weights(association, "causal_effect()")
   .refuse_level_effects(association, "causal_effect()")
+  .refuse_categorical_interaction(association, "causal_effect()")
   .refuse_constrained(association, "causal_effect")
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
