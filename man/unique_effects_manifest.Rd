@@ -4,11 +4,13 @@
 \alias{unique_effects_manifest}
 \title{Create a unique-effects validation manifest}
 \usage{
-unique_effects_manifest(tier = c("screening", "full"))
+unique_effects_manifest(tier = c("screening", "full", "gated"))
 }
 \arguments{
-\item{tier}{\code{"screening"} for a compact local suite or \code{"full"} for the
-factorial confirmation manifest.}
+\item{tier}{\code{"screening"} for a compact local suite, \code{"full"} for the
+factorial confirmation manifest, or \code{"gated"} for outcome equations asked
+only of some respondents (item cells without a specific effect, component
+cells with and without one), which adds a \code{gate_rate} column.}
 }
 \value{
 A scenario data frame.

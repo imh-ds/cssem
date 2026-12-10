@@ -101,6 +101,45 @@
     fixed_shapes = list(Y = c(H = "linear")))
 }
 
+# Gated outcome equations. Item: the B items against the gated D of the gated
+# generator, whose gate depends on B's latent (selection on the predictor), with
+# no specific effect. Component: the component generator with Y asked only of
+# rows whose gate column is 1, drawn with probability rising in the
+# higher-order state. The component target is delta in units of the latent
+# outcome's SD among the asked rows, the scale the gated outcome is scored on.
+.unique_gated_item_data <- function(n, beta, gate_rate, seed) {
+  generated <- .gated_validation_data(n, beta, 0, gate_rate, "none", seed)
+  effects <- generated$structure$effects
+  units <- paste0("b", 1:4)
+  list(data = generated$data, model = generated$model, structure = generated$structure, units = units,
+    construct = "B", outcome = "D", roles = stats::setNames(rep("null", 4L), units), block_effect = FALSE,
+    fixed_shapes = lapply(stats::setNames(nm = names(effects)), function(o)
+      stats::setNames(rep("linear", length(effects[[o]])), names(effects[[o]]))))
+}
+
+.unique_gated_component_data <- function(n, delta, beta, gate_rate, seed, items = 4L, loading = .7) {
+  set.seed(seed)
+  gamma <- c(.7, .9, .7, .5); names_k <- LETTERS[1:4]
+  eta <- stats::rnorm(n)
+  u <- matrix(stats::rnorm(n * 4L), n)
+  theta <- vapply(1:4, function(k) gamma[[k]] * eta + sqrt(1 - gamma[[k]]^2) * u[, k], numeric(n))
+  y <- beta * eta + delta * u[, 1L] + stats::rnorm(n, sd = sqrt(max(.1, 1 - beta^2 - delta^2)))
+  asked <- stats::runif(n) < stats::plogis(stats::qlogis(gate_rate) + eta)
+  blocks <- lapply(1:4, function(k) .higher_order_items(theta[, k], tolower(names_k[[k]]), loading, items))
+  y_items <- .higher_order_items(y, "y", loading, items)
+  y_items[!asked, ] <- NA
+  data <- do.call(cbind, c(blocks, list(y_items, data.frame(c = as.integer(asked)))))
+  item_list <- function(prefix) do.call(ordinal, as.list(paste0(prefix, seq_len(items))))
+  specs <- lapply(stats::setNames(tolower(names_k), names_k), item_list)
+  model <- do.call(specify_measurement, c(specs,
+    list(Y = gated(item_list("y"), given = ~ c == 1), H = higher_order(names_k), folds = 3L)))
+  roles <- if (delta > 0) c("carrier", rep("sibling", 3L)) else rep("null", 4L)
+  list(data = data, model = model, structure = .build_structure(list(Y = "H"), order = c("H", "Y")),
+    units = names_k, construct = "H", outcome = "Y", roles = stats::setNames(roles, names_k),
+    block_effect = delta > 0, target_delta = delta / stats::sd(y[asked]),
+    fixed_shapes = list(Y = c(H = "linear")))
+}
+
 .unique_validation_row <- function(engine, unit, role, target = NA_real_, estimate = NA_real_, se = NA_real_,
                                    ci_low = NA_real_, ci_high = NA_real_, p_value = NA_real_, p_holm = NA_real_,
                                    delta_r2 = NA_real_, flag = NA, status = "success") {
@@ -199,7 +238,8 @@
 # carrier and zero otherwise (siblings' identification artifacts are then
 # visible as bias and undercoverage, which the combine step reports apart).
 .unique_cssem_rows <- function(out, generated, family) {
-  out <- out[out$construct == (if (family == "item") "X" else "H"), , drop = FALSE]
+  construct <- if (!is.null(generated$construct)) generated$construct else if (family == "item") "X" else "H"
+  out <- out[out$construct == construct, , drop = FALSE]
   rows <- list()
   for (i in seq_len(nrow(out))) {
     r <- out[i, ]
@@ -228,20 +268,27 @@
 .unique_validation_one <- function(job) {
   setting <- as.data.frame(job$setting, stringsAsFactors = FALSE)
   family <- setting$family
-  generated <- if (family == "item") {
+  gated_cell <- !is.null(setting$gate_rate)
+  generated <- if (gated_cell && family == "item") {
+    .unique_gated_item_data(setting$n, setting$beta, setting$gate_rate, job$seed)
+  } else if (gated_cell) {
+    .unique_gated_component_data(setting$n, setting$delta, setting$beta, setting$gate_rate, job$seed)
+  } else if (family == "item") {
     .unique_item_validation_data(setting$n, setting$delta, setting$beta, setting$psi, setting$loading_pattern,
       setting$stress, job$seed)
   } else .unique_component_validation_data(setting$n, setting$delta, setting$beta, job$seed)
-  generated$delta <- setting$delta
+  generated$delta <- if (is.null(generated$target_delta)) setting$delta else generated$target_delta
+  outcome <- if (is.null(generated$outcome)) "Y" else generated$outcome
   elapsed <- system.time({
     validation_fit <- .validation_fit(generated$model, generated$data, job$seed, job$folds, job$iterations,
       job$max_iterations, FALSE)
     association <- associate(validation_fit$fit, generated$structure, structural_repeats = 1L, seed = job$seed,
       shadow_scope = "temporal", fixed_shapes = generated$fixed_shapes)
-    out <- unique_effects(association, outcome = "Y", units = family, seed = job$seed)
+    out <- unique_effects(association, outcome = outcome, units = family, seed = job$seed)
   })["elapsed"]
   rows <- list(.unique_cssem_rows(out, generated, family))
-  if (isTRUE(job$comparators)) {
+  # The comparators ignore the gate, so gated cells score cssem only.
+  if (isTRUE(job$comparators) && !gated_cell) {
     if (family == "item") {
       rows <- c(rows, list(.unique_item_naive_rows(generated), .unique_item_lavaan_row(generated)))
     } else {
@@ -269,18 +316,32 @@
 #' family uses a four-component higher-order block and crosses the effect of
 #' component A's specific factor (0, .2, .3) with sample size (500, 1000).
 #'
-#' @param tier `"screening"` for a compact local suite or `"full"` for the
-#'   factorial confirmation manifest.
+#' @param tier `"screening"` for a compact local suite, `"full"` for the
+#'   factorial confirmation manifest, or `"gated"` for outcome equations asked
+#'   only of some respondents (item cells without a specific effect, component
+#'   cells with and without one), which adds a `gate_rate` column.
 #' @return A scenario data frame.
 #' @examples
 #' unique_effects_manifest("screening")
 #' @export
-unique_effects_manifest <- function(tier = c("screening", "full")) {
+unique_effects_manifest <- function(tier = c("screening", "full", "gated")) {
   tier <- match.arg(tier)
   columns <- c("scenario", "family", "n", "delta", "beta", "psi", "loading_pattern", "stress")
   name <- function(d) ifelse(d$family == "item",
     sprintf("item_%s_n%d_d%s_b%s_p%s_%s", d$stress, d$n, format(d$delta), format(d$beta), format(d$psi), d$loading_pattern),
     sprintf("component_n%d_d%s_b%s", d$n, format(d$delta), format(d$beta)))
+  if (tier == "gated") {
+    items <- expand.grid(gate_rate = c(.3, .5), n = c(500L, 1000L), KEEP.OUT.ATTRS = FALSE)
+    items <- data.frame(family = "item", n = items$n, delta = 0, beta = .4, psi = 0, loading_pattern = "equal",
+      stress = "none", gate_rate = items$gate_rate, stringsAsFactors = FALSE)
+    components <- expand.grid(delta = c(0, .3), gate_rate = c(.3, .5), n = c(500L, 1000L), KEEP.OUT.ATTRS = FALSE)
+    components <- data.frame(family = "component", n = components$n, delta = components$delta, beta = .4,
+      psi = NA_real_, loading_pattern = NA_character_, stress = "none", gate_rate = components$gate_rate,
+      stringsAsFactors = FALSE)
+    d <- rbind(items, components)
+    d$scenario <- sprintf("gated_%s_n%d_d%s_g%s", d$family, d$n, format(d$delta), format(d$gate_rate))
+    return(d[, c(columns, "gate_rate")])
+  }
   if (tier == "screening") {
     d <- data.frame(family = c("item", "item", "item", "component", "component"),
       n = c(500L, 500L, 500L, 500L, 500L), delta = c(0, .3, 0, 0, .3), beta = c(.4, .4, .4, .4, .4),

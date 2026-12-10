@@ -229,3 +229,14 @@ test_that("validation generators label carriers, siblings and null units", {
   expect_identical(unname(component$roles), c("carrier", rep("sibling", 3L)))
   expect_identical(component$model$higher_order$H$components, LETTERS[1:4])
 })
+
+test_that("the gated validation tier scores both families on the gated equation", {
+  skip_on_cran()
+  m <- unique_effects_manifest("gated")
+  expect_equal(nrow(m), 12L)
+  expect_false(anyDuplicated(m$scenario) > 0)
+  r <- suppressWarnings(validate_unique_effects(m[c(1L, 6L), ], reps = 1, seed = 3, comparators = TRUE))
+  expect_setequal(unique(r$engine), c("cssem", "cssem_raw"))
+  expect_true(all(r$status == "success"))
+  expect_equal(sum(r$unit != "(omnibus)" & r$engine == "cssem"), 8L)
+})

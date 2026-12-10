@@ -11,7 +11,8 @@ on:
   # commit, which allows a run before the file reaches the default branch. Tag
   # runs use the runner's defaults (full tier, 200 replications).
   push:
-    tags: ['unique-effects-sim-*']
+    # A `unique-effects-gated-*` tag runs the gated tier instead.
+    tags: ['unique-effects-sim-*', 'unique-effects-gated-*']
   workflow_dispatch:
     inputs:
       reps:
@@ -19,7 +20,7 @@ on:
         required: false
         default: "200"
       tier:
-        description: "Manifest tier (screening or full)"
+        description: "Manifest tier (screening, full or gated)"
         required: false
         default: "full"
 
@@ -51,7 +52,7 @@ jobs:
           SIM_SHARD: ${{ matrix.shard }}
           SIM_NSHARDS: ${{ env.NSHARDS }}
           SIM_REPS: ${{ github.event.inputs.reps }}
-          SIM_TIER: ${{ github.event.inputs.tier }}
+          SIM_TIER: ${{ github.event.inputs.tier || (startsWith(github.ref_name, 'unique-effects-gated-') && 'gated' || 'full') }}
           SIM_OUTDIR: sim-out
         run: Rscript inst/scripts/run-unique-effects-shard.R
       - uses: actions/upload-artifact@v4
