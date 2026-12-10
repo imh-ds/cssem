@@ -229,10 +229,14 @@ test_that("prediction on new data predicts a gated outcome only for eligible row
   expect_true(all(is.finite(prediction$prediction[asked])))
 })
 
-test_that("unique effects and group comparison decline gated equations with a reason", {
+test_that("unique effects use the gated equation's eligible rows", {
   out <- unique_effects(gate_downstream$simple, outcome = "D", construct = "A")
-  expect_true(all(out$status != "available"))
-  expect_true(any(grepl("gated population \\(used == 1\\)", out$reason)))
+  expect_true(all(out$status == "available"))
+  eligible <- sum(gate_downstream$simple$equation_rows[["D"]])
+  expect_true(all(out$n_used <= eligible))
+})
+
+test_that("group comparison declines gated equations with a reason", {
   expect_error(group_comparison(gate_downstream$simple, group = rep(1:2, length.out = 400L)),
     "does not support gated\\(\\) constructs yet \\('D'\\)")
 })

@@ -113,9 +113,6 @@
 # term must be a linear main effect of a Gaussian outcome: the
 # conditional-expectation argument needs the equation to be correctly specified.
 .unique_equation_ineligibility <- function(association, outcome) {
-  population <- .equation_population_of(association, outcome)
-  if (!identical(population, "all"))
-    return(sprintf("the outcome equation is fitted on a gated population (%s); unique effects are not available for gated equations yet", population))
   family <- .structural_family(association$response_families[[outcome]])
   if (family$family != "gaussian") return("categorical structural outcome (the conditional-expectation argument needs a linear Gaussian equation)")
   shapes <- association$full_models[[outcome]]$shapes
@@ -492,7 +489,13 @@ unique_effects <- function(association, outcome = NULL, construct = NULL,
   higher_order <- names(fit$model$higher_order)
   residual_cache <- list()
   out <- list()
+  all_rows_in_fit <- rows_in_fit; all_scores <- scores; all_folds <- folds; all_groups <- groups
   for (y_name in outcomes) {
+    # A gated equation's unique effects use only the rows that equation used, so
+    # they describe its eligible population.
+    eq <- .equation_rows_of(association, y_name)
+    rows_in_fit <- all_rows_in_fit[eq]; scores <- all_scores[eq, , drop = FALSE]; folds <- all_folds[eq]
+    groups <- if (is.null(all_groups)) NULL else all_groups[eq]
     predictors <- names(association$structure$effects[[y_name]])
     focal <- unique(unlist(lapply(predictors, .predictor_constructs), use.names = FALSE))
     if (!is.null(construct)) focal <- intersect(focal, construct)

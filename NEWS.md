@@ -13,6 +13,13 @@
   covariance carried by cluster means (bias up to +.76 in calibration).
   It now does.
 
+## Unique effects for gated equations (2026-12-09)
+
+* `unique_effects()` now handles outcome equations fitted on a gated
+  population: it uses only that equation's rows, so the effects describe the
+  eligible respondents. This case has not been calibrated by simulation yet.
+  `group_comparison()` still declines gated equations.
+
 ## Multilevel interim (2026-12-09)
 
 * `associate(effect_level = "within")` centers each locked score on its
