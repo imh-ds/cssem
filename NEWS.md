@@ -48,6 +48,10 @@
   a cluster. `associate()` reports `$cluster_structure` (cluster counts,
   sizes, intraclass correlation of each score).
 
+* `unique_effects()`, `causal_effect()`, `causal_indirect_effect()`,
+  `group_comparison()` and prediction for new records refuse `"within"` and
+  `"between"` associations, whose scores do not line up with individual rows.
+
 ## Gated constructs for skip logic (2026-12-08)
 
 * New `gated(items, given = ~ condition)` declares a construct that was asked

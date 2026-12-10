@@ -426,6 +426,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   .preserve_seed()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association object.", call. = FALSE)
   .refuse_design_weights(association, "group_comparison()")
+  .refuse_level_effects(association, "group_comparison()")
   gated <- .gated_constructs_in(association, names(association$scores))
   if (length(gated))
     stop(sprintf("group_comparison() does not support gated() constructs yet (%s): its equations use different respondents.",

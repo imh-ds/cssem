@@ -100,3 +100,17 @@ test_that("validate_multilevel scores one replication at both levels", {
   expect_setequal(paste(r$engine, r$metric), c("cssem within", "cssem between", "cssem_total within", "cssem_total between"))
   expect_true(all(r$status == "success"))
 })
+
+test_that("estimators that would mix levels refuse within and between associations", {
+  skip_on_cran()
+  fx <- multilevel_fixture(K = 30, m = 8)
+  for (level in c("within", "between")) {
+    a <- suppressWarnings(associate(fx$fit, specify_structure(Y ~ X), structural_repeats = 1, seed = 1,
+      fixed_shapes = list(Y = c(X = "linear")), effect_level = level))
+    expect_error(unique_effects(a), "effect_level")
+    expect_error(causal_effect(a, "X", "Y"), "effect_level")
+    expect_error(causal_indirect_effect(a, "X", "Y", "X"), "effect_level")
+    expect_error(group_comparison(a, "g"), "effect_level")
+    expect_error(predict(a, data.frame()), "effect_level|newdata")
+  }
+})

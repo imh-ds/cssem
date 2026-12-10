@@ -256,6 +256,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   flexible <- estimand %in% c("adjusted_dml", "adjusted_ame")
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   .refuse_design_weights(association, "causal_effect()")
+  .refuse_level_effects(association, "causal_effect()")
   .refuse_constrained(association, "causal_effect")
   scores <- association$scores
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)

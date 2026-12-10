@@ -3,6 +3,7 @@
 .prediction_outcomes <- function(association, outcomes = NULL) {
   if (!inherits(association, "cssem_association"))
     stop("association must be a cssem_association.", call. = FALSE)
+  .refuse_level_effects(association, "Prediction for new records")
   available <- names(association$full_models)
   if (is.null(outcomes)) return(available)
   if (!is.character(outcomes) || !length(outcomes) || anyNA(outcomes) || any(!nzchar(outcomes)))

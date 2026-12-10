@@ -319,6 +319,14 @@
   if (is.null(dim(base_raw))) base_raw <- matrix(base_raw, ncol = length(predictors))
   h_raw <- .raw_locked(fit, rows_in_fit, h)
   outcome_reliability <- unname(fit$reliability[[y_name]])
+  # A gated equation's rows have their own score variance, so the reliability is
+  # re-derived on them from the error variance, as associate() does.
+  eq <- .equation_rows_of(association, y_name)
+  if (!all(eq)) {
+    e <- association$score_error_variance[[y_name]]
+    v <- stats::var(association$scores[[y_name]][eq], na.rm = TRUE)
+    if (is.finite(v) && v > 0 && length(e) && is.finite(e)) outcome_reliability <- 1 - e / v
+  }
   sd_y <- stats::sd(y_raw, na.rm = TRUE)
   U <- vapply(seq_along(comps), function(k) {
     gamma <- diagnostics$loading[diagnostics$component == comps[[k]]]
@@ -466,6 +474,7 @@ unique_effects <- function(association, outcome = NULL, construct = NULL,
                            level = .95, seed = NULL) {
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
   .refuse_design_weights(association, "unique_effects()")
+  .refuse_level_effects(association, "unique_effects()")
   if (!is.null(association$constraints) && isTRUE(association$constraints$active))
     stop("unique_effects() does not support constrained associations.", call. = FALSE)
   units <- match.arg(units, several.ok = TRUE)

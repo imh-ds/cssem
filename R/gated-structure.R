@@ -89,6 +89,16 @@
 # association's rows); .corrected_models() then re-derives reliability on
 # those rows. Selection on a latent state shrinks the score variance but not
 # its error variance, so the association-level reliability would overstate it.
+# `effect_level = "within"` and `"between"` associations hold centered scores or
+# cluster means. Estimators that pair them with item rows, individual records or
+# their own refits would silently mix levels, so they refuse.
+.refuse_level_effects <- function(association, what) {
+  if (!is.null(association$effect_level) && !identical(association$effect_level, "total"))
+    stop(sprintf("%s does not support effect_level = \"%s\" associations; use \"total\".",
+      what, association$effect_level), call. = FALSE)
+  invisible(association)
+}
+
 # Mark scores with the cluster of each row so the bootstrap in the mediation and
 # moderation functions resamples whole clusters (NULL clusters: plain rows).
 .tag_clusters <- function(scores, association, rows = NULL) {
