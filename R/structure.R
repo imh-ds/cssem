@@ -1174,9 +1174,17 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #' @param preset Runtime preset. Use `"exploratory"` for lighter-weight
 #'   structural selection defaults while iterating locally.
 #' @param missing_policy How missing locked scores are handled. The default
-#'   `"complete"` excludes rows with any non-finite or prior-only score from
-#'   structural fitting and records them in [sample_accounting()]. `"error"`
-#'   rejects such rows before fitting.
+#'   `"available"` fits each structural equation on every respondent with
+#'   observed scores for that equation's own constructs, so a respondent who
+#'   skipped one outcome still counts in the equations for outcomes they
+#'   answered. A respondent with no observed score at all is dropped. Estimates assume
+#'   the missingness does not depend on the unseen values. `"complete"` instead
+#'   excludes every row with any non-finite or prior-only score from all
+#'   equations, and `"error"` rejects such rows before fitting. Under
+#'   `"available"`, constraints and `effect_level = "within"` or `"between"`
+#'   use `"complete"` and say so. Skipped-by-design (`gated()`) constructs
+#'   already work per equation under every policy. Dropped rows are recorded in
+#'   [sample_accounting()].
 #' @param fixed_shapes Optional named list of selected shape vectors used to
 #'   refit an existing structural shape selection without searching again.
 #' @param effect_level `"total"` (default) uses the locked scores as they are.
@@ -1240,7 +1248,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
                              reliability = NULL, eiv_bootstrap = 0L,
                              respondent_weighting = c("none", "information"),
                              preset = c("default", "exploratory"), level = .95,
-                             missing_policy = c("complete", "error"), fixed_shapes = NULL,
+                             missing_policy = c("available", "complete", "error"), fixed_shapes = NULL,
                              constraints = NULL, effect_level = c("total", "within", "between")) {
   associate_call <- match.call()
   effect_level <- match.arg(effect_level)
@@ -1324,11 +1332,27 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   # construct drop it, below. Without gates this is the old listwise rule.
   gated_out <- measurement_status == "skipped" | measurement_status == "gate_unknown"
   score_ok <- is.finite(as.matrix(scores[, declared, drop = FALSE])) & observed_status
-  score_complete <- apply(score_ok | gated_out, 1L, all)
-  if (missing_policy == "error" && any(!score_complete))
-    stop(sprintf("missing_policy = \"error\" found %d row(s) with missing or prior-only locked scores; use `sample_accounting()` to inspect coverage or choose `complete`.",
-      sum(!score_complete)), call. = FALSE)
-  if (missing_policy == "complete" && any(!score_complete)) {
+  listwise_complete <- apply(score_ok | gated_out, 1L, all)
+  policy_used <- missing_policy
+  if (identical(policy_used, "available") &&
+      (effect_level != "total" || (!is.null(constraints) && isTRUE(constraints$active)))) {
+    policy_used <- "complete"
+    if (any(!listwise_complete))
+      message("missing_policy = \"available\" is not used with constraints or effect_level = \"within\"/\"between\"; using \"complete\" (",
+        sum(!listwise_complete), " row(s) dropped).")
+  }
+  score_complete <- listwise_complete
+  if (identical(policy_used, "available")) {
+    # Each equation keeps the rows observed on its own constructs. Cells that
+    # are missing or prior-only become NA so equations ignore them; a row is
+    # dropped only when none of its scores is observed.
+    for (nm in colnames(score_ok)) scores[[nm]][!score_ok[, nm]] <- NA_real_
+    score_complete <- apply(score_ok, 1L, any)
+  }
+  if (missing_policy == "error" && any(!listwise_complete))
+    stop(sprintf("missing_policy = \"error\" found %d row(s) with missing or prior-only locked scores; use `sample_accounting()` to inspect coverage or choose `available`.",
+      sum(!listwise_complete)), call. = FALSE)
+  if (missing_policy != "error" && any(!score_complete)) {
     scores <- scores[score_complete, , drop = FALSE]
     score_row_ids <- score_row_ids[score_complete]
   }
@@ -1384,12 +1408,13 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
       for (nm in setdiff(modeled, overridden)) {
         variance <- posterior_var[[nm]]
         if (!any(is.finite(variance))) next
+        observed_rows <- is.finite(scores[[nm]])
         signal <- stats::var(scores[[nm]], na.rm = TRUE)
-        error <- mean(variance, na.rm = TRUE)
+        error <- mean(variance[observed_rows], na.rm = TRUE)
         if (!is.null(design_weights)) {
           w <- if (length(design_weights) == length(score_complete)) design_weights[score_complete] else design_weights
-          signal <- .weighted_moments(scores[[nm]], w)[["var"]]
-          ok <- is.finite(variance)
+          signal <- .weighted_moments(scores[[nm]][observed_rows], w[observed_rows])[["var"]]
+          ok <- is.finite(variance) & observed_rows
           error <- stats::weighted.mean(variance[ok], w[ok])
         }
         if (is.finite(signal) && is.finite(error) && signal > 0)
@@ -1746,7 +1771,7 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     # Retain the resolved declaration and controls so update.cssem_association()
     # can rebuild the association through the public associate() contract.
     association_settings = association_settings,
-    row_ids = score_row_ids, missing_policy = missing_policy,
+    row_ids = score_row_ids, missing_policy = policy_used,
     folds = folds, structural_repeats = structural_repeats, temporal_order = temporal_order, shadow_scope = scopes,
     provenance_record = association_provenance,
     status = "associational"), class = "cssem_association")

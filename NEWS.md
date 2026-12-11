@@ -1,5 +1,20 @@
 # cssem (development)
 
+## Available-case structural fitting (2026-12-11)
+
+* `associate()` now defaults to `missing_policy = "available"`: each structural
+  equation uses every respondent with observed scores on that equation's own
+  constructs. Before, a respondent missing one outcome was dropped from every
+  equation, even those for outcomes they answered. Results change when scores
+  are missing; use `missing_policy = "complete"` for the old rule. The estimates
+  assume the missingness does not depend on the unseen values.
+* Printed output, `summary()` and `sample_accounting()` show the number of
+  respondents per equation. A respondent is dropped only when none of their
+  scores is observed.
+* Constraints and `effect_level = "within"` or `"between"` keep the complete-case
+  rule and say so. `indirect_effect()`, `causal_effect()` and
+  `causal_indirect_effect()` use the respondents observed on their own paths.
+
 ## Effect functions with categorical outcomes (2026-12-11)
 
 * `indirect_effect()`, `causal_indirect_effect()`, `causal_effect()`,

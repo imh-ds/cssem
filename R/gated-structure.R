@@ -72,6 +72,13 @@
   for (outcome in names(population)[population != "all"])
     cat(sprintf("  %s: fitted on respondents with %s (n = %d of %d); estimates are conditional on being asked\n",
       outcome, population[[outcome]], sum(.equation_rows_of(association, outcome)), nrow(association$scores)))
+  # Equations fitted on fewer respondents because of missing answers.
+  for (outcome in names(population)[population == "all"]) {
+    used <- sum(.equation_rows_of(association, outcome))
+    if (used < nrow(association$scores))
+      cat(sprintf("  %s: fitted on %d of %d retained respondents with observed scores for this equation\n",
+        outcome, used, nrow(association$scores)))
+  }
   invisible(NULL)
 }
 

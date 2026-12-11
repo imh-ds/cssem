@@ -18,6 +18,14 @@
   }
   fit$data <- subset_rows(fit$data)
   fit$locked_scores <- subset_rows(fit$locked_scores)
+  # Cells the association treated as missing (prior-only or unobserved scores
+  # under missing_policy = "available") stay missing in every draw.
+  if (is.data.frame(association$scores) && nrow(association$scores) == nrow(fit$locked_scores)) {
+    for (nm in intersect(names(association$scores), names(fit$locked_scores))) {
+      unobserved <- !is.finite(association$scores[[nm]])
+      if (any(unobserved) && is.numeric(fit$locked_scores[[nm]])) fit$locked_scores[[nm]][unobserved] <- NA_real_
+    }
+  }
   fit$folds <- subset_rows(fit$folds)
   fit$score_posterior_sd <- subset_rows(fit$score_posterior_sd)
   fit$cluster_ids <- subset_rows(fit$cluster_ids)
