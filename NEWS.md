@@ -4,8 +4,12 @@
 
 * `associate()` now accepts `A:B` interactions on binary and ordinal outcomes,
   with main effects declared by `linear()`. The coefficients are on the
-  (cumulative) log-odds scale and are not corrected for measurement error. No
-  simulation has checked them yet, so treat the results as provisional.
+  (cumulative) log-odds scale and are not corrected for measurement error.
+* A 22-condition simulation (500 replications each) passed its provisional
+  false-positive and standard-error gates. Interaction estimates averaged 66% to
+  72% of the latent value. See `docs/validation-categorical-interactions.md`.
+* New: `categorical_interaction_manifest()` and
+  `validate_categorical_interaction()` run that check.
 * `marginal_contrast()`, `predict()` and `plot_data()` work with these models.
   `conditional_slopes()`, `indirect_effect()`,
   `conditional_indirect_effect()`, `causal_effect()`,
