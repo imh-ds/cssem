@@ -360,8 +360,12 @@ these diagnostics are returned reliably.
 [sample_accounting()](../R/missing-data.R) now reports row IDs, row names,
 observed-item counts, statuses, reasons, and per-construct effective counts for
 measurement. [associate()](../R/structure.R) accepts `missing_policy =
-"complete"` or `"error"` for locked scores, keeps the original row IDs, and
-reports per-outcome structural exclusions. Structural complete-case handling
+"available"` (default), `"complete"` or `"error"` for locked scores, keeps the
+original row IDs, and reports per-outcome structural exclusions. Under
+`"available"` each equation uses every respondent observed on its own
+constructs, so a missing outcome no longer removes a respondent from other
+equations; this assumes the missingness does not depend on the unseen values.
+Structural complete-case handling
 also propagates `prior_only` and excluded measurement states for every
 construct required by an outcome, so finite prior scores are not counted as
 observed structural evidence. Causal, mediation, and moderation

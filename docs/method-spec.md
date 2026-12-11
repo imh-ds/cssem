@@ -30,8 +30,10 @@ observed units. A manifest reliability is an assertion supplied by the user
 score comes from an encoder trained without that respondent's fold. Full-data
 encoders support scoring new records. The default `missing_policy = "partial"`
 uses each observed item and omits missing item likelihood terms; `"listwise"`
-excludes incomplete rows, and `"error"` rejects them. Structural complete-case
-handling is a separate step. `sample_accounting()` reports the affected rows
+excludes incomplete rows, and `"error"` rejects them. Structural handling is a
+separate step: `associate()` defaults to `missing_policy = "available"`, which
+fits each equation on the respondents observed on its own constructs;
+`"complete"` drops a respondent from every equation if any score is missing. `sample_accounting()` reports the affected rows
 and counts. `retain_data = FALSE` omits retained training frames and raw
 row-aligned cluster labels while leaving score-based analysis, provenance,
 scoring, and prediction available. Bootstrap refits and row-dependent

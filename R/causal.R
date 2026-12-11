@@ -263,6 +263,9 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   if (is.null(scores)) stop("association does not carry locked scores; re-run associate().", call. = FALSE)
   constructs <- c(treatment, outcome, adjust)
   if (!all(constructs %in% names(scores))) stop("treatment, outcome, and adjust must be locked construct names.", call. = FALSE)
+  # Under missing_policy = "available" some rows lack a score on these constructs.
+  causal_rows <- apply(is.finite(as.matrix(scores[, constructs, drop = FALSE])), 1L, all)
+  scores <- scores[causal_rows, , drop = FALSE]
   if (treatment %in% c(outcome, adjust) || outcome %in% adjust) stop("treatment, outcome, and adjust must be distinct.", call. = FALSE)
   .refuse_higher_order_overlap(association, constructs, "causal_effect")
   .refuse_gated_causal(association, constructs, "causal_effect")
@@ -317,6 +320,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
 
   if (flexible) {
     folds <- association$folds
+    if (length(folds) == length(causal_rows)) folds <- folds[causal_rows]
     if (is.null(folds) || length(folds) != nrow(scores)) {
       set.seed(seed); folds <- sample(rep_len(1:5, nrow(scores)))
     }

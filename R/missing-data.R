@@ -186,12 +186,13 @@
     required_observed <- if (ncol(input_status))
       apply(input_status == "complete" | input_status == "partial", 1L, all) else rep(TRUE, input_n)
     status <- ifelse(!available, "excluded", ifelse(complete, "included", "excluded"))
-    # associate() applies one complete-case rule across every declared
-    # construct, so a row can be excluded here although this outcome's own
-    # constructs are observed. A gated construct that was not asked is the
-    # exception: it removes the row only from the equations that use it.
+    # Under missing_policy = "complete", associate() applies one rule across
+    # every declared construct, so a row can be excluded here although this
+    # outcome's own constructs are observed. Under "available", and for a gated
+    # construct that was not asked, a row is excluded only from the equations
+    # that use the missing construct.
     reason <- ifelse(skipped, "skipped_by_design", ifelse(gate_unknown, "gate_unknown",
-      ifelse(!available & prior_only, "prior_only_measurement",
+      ifelse(!complete & prior_only, "prior_only_measurement",
       ifelse(!available & excluded_measurement, "measurement_excluded",
         ifelse(!available & required_observed, "other_declared_construct_incomplete",
           ifelse(complete, "", "missing_score"))))))

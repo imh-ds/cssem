@@ -160,7 +160,10 @@ test_that("association reliability excludes prior-only rows", {
   fit <- cssem:::.fit_states_quiet(model, data, seed = 3L, iterations = 4L, diagnostics = FALSE)
   association <- associate(fit, structure, structural_repeats = 1L, seed = 1L)
   retained <- as.integer(association$row_ids)
-  scores <- fit$locked_scores$A[retained]; variance <- fit$score_posterior_sd$A[retained]^2
+  # Prior-only rows stay in the association with no score; only observed rows count.
+  observed <- is.finite(association$scores$A)
+  expect_equal(sum(observed), n - 60L)
+  scores <- fit$locked_scores$A[retained][observed]; variance <- fit$score_posterior_sd$A[retained][observed]^2
   expected <- stats::var(scores) / (stats::var(scores) + mean(variance))
   expect_equal(association$reliability[["A"]], expected, tolerance = 1e-10)
   expect_gt(association$reliability[["A"]], fit$reliability[["A"]])
@@ -178,12 +181,22 @@ test_that("structural ledgers name cross-outcome complete-case exclusions", {
   fit <- fit_states(specify_measurement(A = ordinal("a1", "a2", "a3"), X = manifest("x"),
     Y = manifest("y"), Z = manifest("z"), folds = 3L), data, seed = 4L,
     iterations = 1L, diagnostics = FALSE)
-  association <- associate(fit, specify_structure(Y ~ linear(X), Z ~ linear(A),
-    order = c("A", "X", "Y", "Z")), structural_repeats = 1L, shadow_scope = "temporal")
+  structure <- specify_structure(Y ~ linear(X), Z ~ linear(A), order = c("A", "X", "Y", "Z"))
+  association <- associate(fit, structure, structural_repeats = 1L, shadow_scope = "temporal",
+    missing_policy = "complete")
   rows <- sample_accounting(association)$rows
   row_y <- rows[rows$stage == "structural" & rows$target == "Y" & rows$row_id == 5L, , drop = FALSE]
   row_z <- rows[rows$stage == "structural" & rows$target == "Z" & rows$row_id == 5L, , drop = FALSE]
   expect_identical(row_y$status, "excluded")
   expect_identical(row_y$reason, "other_declared_construct_incomplete")
+  expect_identical(row_z$reason, "prior_only_measurement")
+
+  # Under the default, the row stays in the equation whose own scores exist.
+  available <- associate(fit, structure, structural_repeats = 1L, shadow_scope = "temporal")
+  rows <- sample_accounting(available)$rows
+  row_y <- rows[rows$stage == "structural" & rows$target == "Y" & rows$row_id == 5L, , drop = FALSE]
+  row_z <- rows[rows$stage == "structural" & rows$target == "Z" & rows$row_id == 5L, , drop = FALSE]
+  expect_identical(row_y$status, "included")
+  expect_identical(row_z$status, "excluded")
   expect_identical(row_z$reason, "prior_only_measurement")
 })

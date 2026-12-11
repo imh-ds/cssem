@@ -205,6 +205,12 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   if (is.na(eiv_bootstrap) || eiv_bootstrap < 0L) stop("eiv_bootstrap must be a non-negative integer.", call. = FALSE)
   if (!is.numeric(delta) || length(delta) != 1L || !is.finite(delta) || delta == 0) stop("delta must be a non-zero numeric scalar.", call. = FALSE)
 
+  # Under missing_policy = "available", use the rows observed on every equation
+  # along the paths and on the adjustment set.
+  path_rows <- .path_population(association, x, y, "causal_indirect_effect")$rows &
+    apply(is.finite(as.matrix(scores[, adjust, drop = FALSE])), 1L, all)
+  scores <- scores[path_rows, , drop = FALSE]
+
   structure <- association$structure
   paths <- .structure_paths(structure, x, y)
   if (!length(paths)) stop("No directed path connects x to y in the declared structure.", call. = FALSE)

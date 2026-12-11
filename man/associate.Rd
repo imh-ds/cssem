@@ -21,7 +21,7 @@ associate(
   respondent_weighting = c("none", "information"),
   preset = c("default", "exploratory"),
   level = 0.95,
-  missing_policy = c("complete", "error"),
+  missing_policy = c("available", "complete", "error"),
   fixed_shapes = NULL,
   constraints = NULL,
   effect_level = c("total", "within", "between")
@@ -88,9 +88,17 @@ structural selection defaults while iterating locally.}
 independent of the structural shape-selection error rate.}
 
 \item{missing_policy}{How missing locked scores are handled. The default
-\code{"complete"} excludes rows with any non-finite or prior-only score from
-structural fitting and records them in \code{\link[=sample_accounting]{sample_accounting()}}. \code{"error"}
-rejects such rows before fitting.}
+\code{"available"} fits each structural equation on every respondent with
+observed scores for that equation's own constructs, so a respondent who
+skipped one outcome still counts in the equations for outcomes they
+answered. A respondent with no observed score at all is dropped. Estimates assume
+the missingness does not depend on the unseen values. \code{"complete"} instead
+excludes every row with any non-finite or prior-only score from all
+equations, and \code{"error"} rejects such rows before fitting. Under
+\code{"available"}, constraints and \code{effect_level = "within"} or \code{"between"}
+use \code{"complete"} and say so. Skipped-by-design (\code{gated()}) constructs
+already work per equation under every policy. Dropped rows are recorded in
+\code{\link[=sample_accounting]{sample_accounting()}}.}
 
 \item{fixed_shapes}{Optional named list of selected shape vectors used to
 refit an existing structural shape selection without searching again.}
