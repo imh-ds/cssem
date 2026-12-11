@@ -399,19 +399,19 @@ summary.cssem_association <- function(object, ...) {
 }
 
 #' @export
-summary.indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status), class = c("summary.indirect_effect", "summary"))
+summary.indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status, continuous_outcomes = object$continuous_outcomes), class = c("summary.indirect_effect", "summary"))
 
 #' @export
-summary.causal_indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status), class = c("summary.causal_indirect_effect", "summary"))
+summary.causal_indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status, continuous_outcomes = object$continuous_outcomes), class = c("summary.causal_indirect_effect", "summary"))
 
 #' @export
-summary.causal_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status), class = c("summary.causal_effect", "summary"))
+summary.causal_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status, continuous_outcomes = object$continuous_outcomes), class = c("summary.causal_effect", "summary"))
 
 #' @export
 summary.conditional_slopes <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status), class = c("summary.conditional_slopes", "summary"))
 
 #' @export
-summary.conditional_indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status), class = c("summary.conditional_indirect_effect", "summary"))
+summary.conditional_indirect_effect <- function(object, ...) structure(list(effects = parameter_table(object), n = nobs(object), status = object$status, continuous_outcomes = object$continuous_outcomes), class = c("summary.conditional_indirect_effect", "summary"))
 
 #' @export
 summary.evidence_report <- function(object, ...) structure(list(effects = parameter_table(object), constructs = object$constructs, causal_claims = object$causal_claims, status = object$status), class = c("summary.evidence_report", "summary"))
@@ -434,6 +434,7 @@ print.summary.cssem_association <- function(x, ...) {
 .print_cssem_effect_summary <- function(x, label, ...) {
   cat("CS-SEM ", label, " summary: ", if (is.null(x$n)) "unknown" else x$n,
     " observations, ", nrow(x$effects), " effect row(s)\n", sep = "")
+  .print_continuous_note(x)
   print(x$effects[, intersect(c("outcome", "predictor", "component", "path", "estimate", "estimate_basis", "uncertainty_method", "available"), names(x$effects)), drop = FALSE], row.names = FALSE)
   invisible(x)
 }

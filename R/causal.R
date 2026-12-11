@@ -266,6 +266,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   if (treatment %in% c(outcome, adjust) || outcome %in% adjust) stop("treatment, outcome, and adjust must be distinct.", call. = FALSE)
   .refuse_higher_order_overlap(association, constructs, "causal_effect")
   .refuse_gated_causal(association, constructs, "causal_effect")
+  association <- .continuous_categorical(association, "causal_effect()", outcome)
   design_audit <- NULL
   if (!is.null(design)) {
     if (!inherits(design, "cssem_causal_design")) stop("design must be a cssem_causal_design.", call. = FALSE)
@@ -423,6 +424,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
     overlap_diagnostic = overlap_diagnostic, nuisance_diagnostics = nuisance_diagnostics,
     riesz_diagnostic = riesz_diagnostic, attenuation_ratio = attenuation_ratio,
     design_audit = design_audit, label = label, label_reason = label_reason, status = label), class = "causal_effect")
+  result$continuous_outcomes <- association$continuous_outcomes
   result$provenance_record <- .cssem_provenance_association_result("causal_effect", causal_call,
     settings = list(treatment = treatment, outcome = outcome, adjust = as.character(adjust),
       estimand = estimand, temporal_order = temporal_order, disattenuate = isTRUE(disattenuate),
@@ -460,6 +462,7 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
 #' @export
 print.causal_effect <- function(x, ...) {
   cat(sprintf("CS-SEM effect: %s -> %s  (n = %d)\n", x$treatment, x$outcome, x$n))
+  .print_continuous_note(x)
   interpretation <- .causal_label_text(x)
   cat("Interpretation: ", interpretation, "\n", sep = "")
   cat("Adjustment set: ", if (length(x$adjust)) paste(x$adjust, collapse = ", ") else "(none)", "\n")

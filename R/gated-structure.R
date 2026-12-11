@@ -112,6 +112,37 @@
   invisible(association)
 }
 
+# Functions that decompose or compare effects work with linear equations only.
+# For a categorical outcome they replace the log-odds model with a linear fit of
+# the same terms on the locked scores, so that point estimates, intervals and the
+# reliability correction all describe one model, and say that they did so.
+.continuous_categorical <- function(association, what, outcomes = names(association$full_models)) {
+  outcomes <- Filter(function(outcome)
+    .structural_family(association$response_families[[outcome]])$family != "gaussian",
+    intersect(outcomes, names(association$full_models)))
+  if (!length(outcomes)) return(association)
+  for (outcome in outcomes) {
+    rows <- .equation_rows_of(association, outcome)
+    association$full_models[[outcome]] <- .fit_shape_model(association$scores[rows, , drop = FALSE],
+      outcome, association$full_models[[outcome]]$shapes)
+  }
+  warning(sprintf("%s: %s", what, .continuous_note(outcomes)), call. = FALSE)
+  association$continuous_outcomes <- outcomes
+  association
+}
+
+.continuous_note <- function(outcomes) sprintf(
+  "categorical outcome(s) %s treated as continuous (linear fit on locked scores); effects are in score points, not log-odds.",
+  paste(sprintf("'%s'", outcomes), collapse = ", "))
+
+.print_continuous_note <- function(x) {
+  if (length(x$continuous_outcomes)) cat("Note: ", .continuous_note(x$continuous_outcomes), "\n", sep = "")
+}
+
+# Outcomes whose equations lie on a directed path from x to y.
+.path_outcomes <- function(structure, x, y) unique(unlist(lapply(.structure_paths(structure, x, y),
+  function(path) path[-1L]), use.names = FALSE))
+
 # Mark scores with the cluster of each row so the bootstrap in the mediation and
 # moderation functions resamples whole clusters (NULL clusters: plain rows).
 .tag_clusters <- function(scores, association, rows = NULL) {

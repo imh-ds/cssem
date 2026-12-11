@@ -56,6 +56,47 @@ test_that("ordinal and binary outcomes fit an interaction like MASS and glm", {
   expect_error(group_comparison(association, rep(c("g", "h"), length.out = nrow(scores))), "categorical outcome")
 })
 
+test_that("effect functions treat a categorical outcome as continuous and say so", {
+  fit <- .categorical_interaction_fit(.interaction_test_data())
+  build <- function(...) associate(fit, specify_structure(Z ~ linear(A) + linear(B),
+    Y ~ linear(Z) + linear(A) + linear(B), order = c("A", "B", "Z", "Y"), ...))
+  ordinal_association <- build(families = list(Y = ordinal_outcome()))
+  linear_association <- build()
+  note <- "'Y' treated as continuous"
+
+  # Point estimates, intervals and the correction all come from the linear fit.
+  expect_warning(mediation <- indirect_effect(ordinal_association, "A", "Y", eiv_bootstrap = 20), note)
+  reference <- indirect_effect(linear_association, "A", "Y", eiv_bootstrap = 20)
+  expect_equal(mediation$summary, reference$summary)
+  expect_equal(mediation$continuous_outcomes, "Y")
+  expect_output(print(mediation), note)
+  expect_output(print(summary(mediation)), note)
+
+  expect_warning(causal_mediation <- causal_indirect_effect(ordinal_association, "A", "Y", adjust = "B"), note)
+  expect_equal(causal_mediation$summary,
+    causal_indirect_effect(linear_association, "A", "Y", adjust = "B")$summary)
+  expect_output(print(causal_mediation), note)
+
+  expect_warning(effect <- causal_effect(ordinal_association, "Z", "Y", adjust = "A"), note)
+  expect_equal(effect$adjusted_effect,
+    causal_effect(linear_association, "Z", "Y", adjust = "A")$adjusted_effect)
+  expect_output(print(effect), note)
+
+  group <- rep(c("g", "h"), length.out = nrow(fit$locked_scores))
+  expect_warning(comparison <- group_comparison(ordinal_association, group, permutations = 0), note)
+  expect_output(print(comparison), note)
+
+  # The association itself keeps its ordinal coefficients, and a continuous
+  # outcome is not flagged.
+  expect_equal(ordinal_association$full_models$Y$family$family, "ordinal")
+  expect_null(reference$continuous_outcomes)
+
+  moderated <- associate(fit, specify_structure(Z ~ linear(A) + linear(B) + A:B,
+    Y ~ linear(Z) + linear(A), families = list(Y = ordinal_outcome()), order = c("A", "B", "Z", "Y")))
+  expect_warning(conditional <- conditional_indirect_effect(moderated, "A", "Y", "B"), note)
+  expect_output(print(conditional), note)
+})
+
 test_that("categorical outcomes still refuse curved shapes", {
   fit <- .categorical_interaction_fit(.interaction_test_data())
   expect_error(associate(fit, specify_structure(Y ~ A + A:B + B,

@@ -45,6 +45,11 @@ scale and is not corrected for measurement error; see
 outcome scale; `conditional_slopes()`, the indirect-effect, causal and group
 comparison functions refuse it.
 
+With linear main effects only, `indirect_effect()`, `causal_indirect_effect()`,
+`causal_effect()`, `conditional_indirect_effect()` and `group_comparison()` do
+not use the log-odds model of a categorical outcome. They fit that outcome as
+continuous, warn, and note it in their output.
+
 For eligible Gaussian linear, monotone, and product terms, associate() can
 report a reliability-based errors-in-variables correction. It corrects
 predictor measurement error with a stabilized covariance adjustment; the
