@@ -870,8 +870,9 @@ continuous scale. Nominal outcomes and non-logit links remain outside the
 supported envelope.
 
 **Update (2026-12-10):** categorical outcomes now also accept declared `A:B`
-interactions, entered as the product of the two locked scores. No simulation
-has checked their estimates or intervals yet. Conditional slopes, indirect
+interactions, entered as the product of the two locked scores. A
+[simulation check](validation-categorical-interactions.md) passed its
+provisional false-positive and standard-error gates; estimates are attenuated. Conditional slopes, indirect
 effects, causal effects and group comparison refuse such associations.
 
 **Tracking commits:** `a8351cf` (design, plan, tests), `0d6ddc4`

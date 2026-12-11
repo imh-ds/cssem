@@ -39,7 +39,8 @@ are the default. Explicit binomial and ordinal outcomes are available, with
 linear main effects (declared with `linear()`) and `A:B` interactions;
 categorical outcomes do not support EIV correction, information weighting, or
 constrained paths. An interaction on a categorical outcome is on the log-odds
-scale and its accuracy has not been checked by simulation.
+scale and is not corrected for measurement error; see
+[the simulation check](validation-categorical-interactions.md).
 `marginal_contrast()` and `plot_data(type = "curve", at = ...)` read it on the
 outcome scale; `conditional_slopes()`, the indirect-effect, causal and group
 comparison functions refuse it.
