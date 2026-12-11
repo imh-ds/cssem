@@ -1,5 +1,15 @@
 # cssem (development)
 
+## Effect functions with categorical outcomes (2026-12-11)
+
+* `indirect_effect()`, `causal_indirect_effect()`, `causal_effect()`,
+  `conditional_indirect_effect()` and `group_comparison()` fit a binary or
+  ordinal outcome as continuous. They now warn and note it in their printed
+  output; effects are in score points, not log-odds.
+* Fixed: with an ordinal outcome, the indirect-effect functions reported an
+  uncorrected estimate from the ordinal model beside an interval from linear
+  refits. Both now come from the linear fit, so that estimate changes.
+
 ## Interactions on categorical outcomes (2026-12-10)
 
 * `associate()` now accepts `A:B` interactions on binary and ordinal outcomes,

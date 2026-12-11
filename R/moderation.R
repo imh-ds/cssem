@@ -290,6 +290,8 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
   .refuse_categorical_interaction(association, "conditional_indirect_effect()")
   shared <- .path_population(association, x, y, "conditional_indirect_effect")
   scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
+  association <- .continuous_categorical(association, "conditional_indirect_effect()",
+    .path_outcomes(association$structure, x, y))
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
@@ -343,6 +345,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
   result <- structure(list(association = association, x = x, y = y, moderator = moderator, levels = levels, conditional = conditional, index = index,
     n = nrow(scores), population = shared$population, disattenuated = disattenuated, bootstrap = eiv_bootstrap,
     min_reliability = min_reliability, status = "associational"), class = "conditional_indirect_effect")
+  result$continuous_outcomes <- association$continuous_outcomes
   result$provenance_record <- .cssem_provenance_association_result("conditional_indirect_effect",
     moderated_mediation_call,
     settings = list(x = x, y = y, moderator = moderator, levels = as.numeric(levels),
@@ -360,6 +363,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
 print.conditional_indirect_effect <- function(x, ...) {
   mediators <- setdiff(names(x$conditional), NA)
   cat(sprintf("CS-SEM moderated mediation: %s -> %s, moderated by %s  (n = %d)\n", x$x, x$y, x$moderator, x$n))
+  .print_continuous_note(x)
   basis <- if (isTRUE(x$disattenuated)) "disattenuated (errors-in-variables)" else "naive"
   intervals <- if (x$bootstrap > 0L) sprintf("; 95%% bootstrap intervals (%d resamples)", x$bootstrap) else ""
   cat("Effects are ", basis, intervals, ".\n\n", sep = "")

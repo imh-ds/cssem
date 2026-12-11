@@ -419,6 +419,8 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
   # estimated on its eligible rows and the result is labelled with it.
   shared <- .path_population(association, x, y, "indirect_effect")
   scores <- .tag_clusters(scores[shared$rows, , drop = FALSE], association, shared$rows)
+  association <- .continuous_categorical(association, "indirect_effect()",
+    .path_outcomes(association$structure, x, y))
 
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
@@ -450,6 +452,7 @@ indirect_effect <- function(association, x, y, mediators = NULL, disattenuate = 
     n = nrow(scores), delta = delta, population = shared$population,
     disattenuated = !is.null(reliability), bootstrap = eiv_bootstrap, status = "associational")),
     class = "indirect_effect")
+  result$continuous_outcomes <- association$continuous_outcomes
   result$provenance_record <- .cssem_provenance_association_result("indirect_effect", mediation_call,
     settings = list(x = x, y = y, mediators = if (is.null(mediators)) NULL else as.character(mediators),
       disattenuate = isTRUE(disattenuate), eiv_bootstrap = eiv_bootstrap,
@@ -492,6 +495,7 @@ print.indirect_effect <- function(x, ...) {
   paths <- nrow(x$path_specific)
   cat(sprintf("CS-SEM associational mediation: %s -> %s  (n = %d, %d mediating path%s)\n",
     x$x, x$y, x$n, paths, if (paths == 1L) "" else "s"))
+  .print_continuous_note(x)
   basis <- if (isTRUE(x$disattenuated)) "disattenuated (errors-in-variables)" else
     if (isTRUE(x$association$constraints$active)) "naive (EIV correction disabled for constrained fits)" else
       "naive (not disattenuated)"

@@ -266,6 +266,8 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
     if (is.null(reliability) || all(is.na(reliability))) reliability <- NULL
   }
 
+  association <- .continuous_categorical(association, "causal_indirect_effect()",
+    .path_outcomes(structure, x, y))
   models <- stats::setNames(vector("list", length(all_names)), all_names)
   for (outcome in names(association$full_models)) models[[outcome]] <- association$full_models[[outcome]]
   core <- .cssem_mediation_core(models, scores, structure, x, y,
@@ -291,6 +293,7 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
     temporal_order_declared = has_order, design_audit = design_audit,
     label = label, status = label), panel),
     class = "causal_indirect_effect")
+  result$continuous_outcomes <- association$continuous_outcomes
   result$provenance_record <- .cssem_provenance_association_result("causal_indirect_effect",
     causal_mediation_call,
     settings = list(x = x, y = y, adjust = as.character(adjust), mediators = as.character(mediators),
@@ -311,6 +314,7 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
 print.causal_indirect_effect <- function(x, ...) {
   cat(sprintf("CS-SEM interventional mediation: %s -> %s  (n = %d, mediator%s: %s)\n",
     x$x, x$y, x$n, if (length(x$mediators) == 1L) "" else "s", paste(x$mediators, collapse = ", ")))
+  .print_continuous_note(x)
   # The non-causal label has two causes -- no declared temporal order, or an
   # adjustment set leaving too little treatment variation -- and naming the
   # wrong one sends a reader to fix the wrong thing.

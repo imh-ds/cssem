@@ -442,6 +442,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   if (!reference %in% resolved$labels) stop("reference must name one of the observed groups.", call. = FALSE)
   metadata <- .group_metadata(resolved$values, resolved$labels, as.integer(min_group_size))
   targets <- setdiff(resolved$labels, reference)
+  association <- .continuous_categorical(association, "group_comparison()")
   shapes <- .group_selected_shapes(association)
   constrained <- isTRUE(association$constraints$active)
   set.seed(seed)
@@ -495,10 +496,13 @@ group_comparison <- function(association, group, reference = NULL, permutations 
     "Nonlinear edges have no single scalar path contrast and are reported as unavailable.")
   if (constrained) limitations <- c(limitations,
     "Constraints are applied within each group: equality-linked paths share one value per group, which may differ between groups, and are one comparison; fixed paths have no contrast.")
+  if (length(association$continuous_outcomes))
+    limitations <- c(limitations, .continuous_note(association$continuous_outcomes))
   result <- structure(list(groups = metadata, reference = reference, group_effects = group_effects,
     contrasts = contrasts, permutation_settings = list(permutations = as.integer(permutations), seed = seed, level = level),
     status = "associational_group_contrast", limitations = limitations),
     class = "cssem_group_comparison")
+  result$continuous_outcomes <- association$continuous_outcomes
   association_provenance <- association$provenance_record
   input <- if (!is.null(association_provenance)) association_provenance$input else {
     fit <- association$fit
@@ -521,6 +525,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
 #' @export
 print.cssem_group_comparison <- function(x, ...) {
   cat("CS-SEM associational group comparison: ", length(unique(x$groups$group)), " groups; reference = ", x$reference, "\n", sep = "")
+  .print_continuous_note(x)
   print(x$contrasts, row.names = FALSE)
   invisible(x)
 }
