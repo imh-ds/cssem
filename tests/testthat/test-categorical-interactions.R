@@ -1,4 +1,4 @@
-.categorical_interaction_data <- function(n = 400L, seed = 11L) {
+.interaction_test_data <- function(n = 400L, seed = 11L) {
   set.seed(seed)
   a <- stats::rnorm(n); b <- stats::rnorm(n)
   item <- function(x) as.integer(cut(x, c(-Inf, -1, 0, 1, Inf)))
@@ -15,7 +15,7 @@
 }
 
 test_that("ordinal and binary outcomes fit an interaction like MASS and glm", {
-  fit <- .categorical_interaction_fit(.categorical_interaction_data())
+  fit <- .categorical_interaction_fit(.interaction_test_data())
   scores <- fit$locked_scores
   # The interaction is declared before one main effect on purpose: terms must
   # stay matched to their coefficients whatever the order.
@@ -57,8 +57,22 @@ test_that("ordinal and binary outcomes fit an interaction like MASS and glm", {
 })
 
 test_that("categorical outcomes still refuse curved shapes", {
-  fit <- .categorical_interaction_fit(.categorical_interaction_data())
+  fit <- .categorical_interaction_fit(.interaction_test_data())
   expect_error(associate(fit, specify_structure(Y ~ A + A:B + B,
     families = list(Y = ordinal_outcome()), order = c("A", "B", "Y", "Z"))),
     "declare each main effect with linear")
+})
+
+test_that("the validation harness covers its design and runs a replication", {
+  full <- categorical_interaction_manifest("full")
+  expect_equal(nrow(full), 22L)
+  expect_false(anyDuplicated(full$scenario) > 0L)
+  shares <- .categorical_interaction_data(4000L, "topheavy", 0, seed = 1L)$data$y
+  expect_equal(as.numeric(prop.table(table(shares))), c(.05, .10, .25, .60), tolerance = .1)
+  skip_on_cran()
+  one <- validate_categorical_interaction(categorical_interaction_manifest("screening")[4L, ], reps = 1L)
+  expect_equal(one$engine, c("cssem", "gaussian"))
+  expect_true(all(one$status == "success"))
+  expect_true(all(is.finite(one$p_value)))
+  expect_true(all(one$n_used < 1000L))
 })
