@@ -45,6 +45,15 @@ test_that("ordinal and binary outcomes fit an interaction like MASS and glm", {
   interaction <- table[table$outcome == "Y" & table$predictor == "A:B", ]
   expect_equal(interaction$units, "cumulative log-odds per product of constituent locked-score units")
   expect_true(is.finite(interaction$se))
+  # Wald z p-values, the same as summary() of the fitted likelihood models.
+  expect_equal(interaction$p_value, 2 * stats::pnorm(-abs(interaction$estimate / interaction$se)))
+  ordinal_rows <- table[table$outcome == "Y" & table$predictor %in% c("A", "B"), ]
+  expect_equal(ordinal_rows$p_value,
+    unname(2 * stats::pnorm(-abs(stats::coef(reference) / sqrt(diag(stats::vcov(reference))[names(stats::coef(reference))])))[c("A", "B")]),
+    tolerance = 1e-3)
+  binary_rows <- table[table$outcome == "Z" & table$predictor %in% c("A", "B"), ]
+  expect_equal(binary_rows$p_value, unname(2 * stats::pnorm(-abs(summary(binary)$coefficients[c("A", "B"), "z value"]))),
+    tolerance = 1e-3)
   curve <- plot_data(association, type = "curve", outcome = "Y", predictor = "A", at = c(B = 1))
   expect_true(all(is.finite(curve$predicted)))
 

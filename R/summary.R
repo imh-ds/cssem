@@ -118,7 +118,9 @@
 #' table always includes the estimate basis, units, sample size, uncertainty
 #' method, and an explicit reason when a scalar estimate or uncertainty is not
 #' available. Categorical structural coefficients include likelihood-based
-#' standard errors and Wald intervals in family-appropriate units. For
+#' standard errors, Wald intervals and two-sided Wald z `p_value`s in
+#' family-appropriate units; like the interval, the test conditions on the
+#' locked scores and does not carry measurement uncertainty. For
 #' errors-in-variables corrected structural edges, `se` and `p_value` come from
 #' the `eiv_bootstrap` draws of [associate()] and are `NA` otherwise;
 #' `p_value` is `NA` for every other kind of row. For an association fitted with
@@ -239,6 +241,10 @@ parameter_table.cssem_association <- function(x, ...) {
       critical <- stats::qnorm(1 - (1 - level) / 2)
       ci_low <- if (is.finite(se)) estimate - critical * se else NA_real_
       ci_high <- if (is.finite(se)) estimate + critical * se else NA_real_
+      # Two-sided Wald z test of the maximum-likelihood coefficient, as summary()
+      # of a glm reports. It conditions on the locked scores, like the interval.
+      p_value <- if (is.finite(se) && se > 0 && is.finite(estimate))
+        2 * stats::pnorm(-abs(estimate / se)) else NA_real_
       uncertainty_method <- if (is.finite(se))
         "model-based Wald interval from the fitted likelihood" else
           "unavailable (likelihood covariance could not be estimated)"

@@ -13,8 +13,9 @@ Returns a data frame with estimates, their reporting basis and units, sample
 size, uncertainty method, and an explicit availability reason. Measurement
 fits expose encoder parameters; structural and effect objects expose the
 reported edge or effect table. Categorical structural coefficients include
-likelihood-based standard errors and Wald intervals in family-appropriate
-units. For errors-in-variables corrected structural edges, \code{se} and
+likelihood-based standard errors, Wald intervals and two-sided Wald z
+\code{p_value}s in family-appropriate units; like the interval, the test
+conditions on the locked scores and does not carry measurement uncertainty. For errors-in-variables corrected structural edges, \code{se} and
 \code{p_value} come from the \code{eiv_bootstrap} draws of
 \code{\link{associate}} and are \code{NA} otherwise; \code{p_value} is
 \code{NA} for every other kind of row. For an association fitted with an active

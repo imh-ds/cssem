@@ -1,5 +1,13 @@
 # cssem (development)
 
+## P-values for ordinal and binary outcomes (2026-12-11)
+
+* `parameter_table()` and `summary()` now report `p_value` for ordinal and
+  binary structural coefficients: a two-sided Wald z test from the fitted
+  likelihood, matching the standard error and interval already shown. Before,
+  `p_value` was `NA` for these rows. Like the interval, the test conditions on
+  the locked scores and does not carry measurement uncertainty.
+
 ## Available-case structural fitting (2026-12-11)
 
 * `associate()` now defaults to `missing_policy = "available"`: each structural
