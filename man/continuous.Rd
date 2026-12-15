@@ -17,7 +17,13 @@ of indicators. Defaults to \code{1} for every item (no reverse-keying).}
 An indicator specification list, consumed by \code{\link[=specify_measurement]{specify_measurement()}}.
 }
 \description{
-Declare continuous indicators for a construct
+Use this for numeric measurements such as minutes, scores, or dollar
+amounts. Continuous items are modelled with a linear-Gaussian measurement
+model. Combine them with ordinal items in one construct using
+\code{\link[=mixed_items]{mixed_items()}}.
+}
+\examples{
+continuous("time_on_task", "response_latency")
 }
 \seealso{
 Other model specification functions:

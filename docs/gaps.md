@@ -19,7 +19,7 @@ callback-based simulation and summary workflow plus a manually triggered,
 sharded Actions confirmation pipeline; its registered scoped calibration gates
 passed, while sample-size planning remains gated. The other unchecked entries
 are proposed work. Existing defect reproductions and fixes belong in
-[bugs.md](bugs.md); this document covers missing capabilities, incomplete user
+the internal bug log (not published in this repository); this document covers missing capabilities, incomplete user
 workflows, and methodological extensions.
 
 ## Scope and evidence
@@ -59,7 +59,7 @@ extractors, plots, and reproducible analysis—not a requirement to build a GUI.
 
 These are implemented capabilities, not blanket validation claims. In
 particular, [supported_envelope()](../R/validation.R#L115) still describes a
-narrow ordinal measurement envelope, and [bugs.md](bugs.md) records unresolved
+narrow ordinal measurement envelope, and the internal bug log (not published in this repository) records unresolved
 correctness concerns.
 
 ### Priority and status key
@@ -231,7 +231,7 @@ Provide validated fitting controls and actionable recovery guidance.
 **Acceptance:** problematic inputs fail before expensive fitting with specific
 messages; deliberately nonconvergent fits expose their cause; stabilization is
 visible rather than interpreted as an accuracy guarantee. Coordinate input
-validation with A6/A7 in [bugs.md](bugs.md).
+validation with A6/A7 in the internal bug log (not published in this repository).
 
 **Implemented (2026-09-20):** [check_model()](../R/preflight.R) and
 [check_data()](../R/preflight.R) now return structured issue tables with
@@ -619,8 +619,8 @@ longitudinal models and between-level mediation or moderation remain P3.
 
 **Tracking commits:** `16d38f2`, `e0cbd83`, `1bf4727`, `2118ff5`, `5556996`.
 
-**Plan:** [G9 cluster-aware analysis and repeated observations implementation plan](superpowers/plans/2026-09-21-g9-cluster-aware-analysis.md)
-and [design specification](superpowers/specs/2026-09-21-g9-cluster-aware-analysis-design.md).
+**Plan:** G9 cluster-aware analysis and repeated observations implementation plan (internal)
+and design specification (internal).
 The plan deliberately ships the P2 unit-aware split, whole-cluster bootstrap,
 independent-unit accounting, and unsupported-survey-design guard first. It keeps
 P3 within/between, longitudinal, growth, random-effects, and design-weighted
@@ -1027,7 +1027,7 @@ scores rather than the full measurement-refitting pipeline, and this is not a
 calibrated release envelope across study designs. Causal claims remain
 conditional on substantive assumptions and measurement/model adequacy. The
 prerequisite fixes A1–A4, A9, and A10 are recorded as patched in
-[bugs.md](bugs.md). The inability to discover unmeasured confounders is an
+the internal bug log (not published in this repository). The inability to discover unmeasured confounders is an
 inherent limitation of observational data, not unfinished G14 functionality;
 the audit checks the implications of the user's declared causal model.
 
@@ -1212,7 +1212,7 @@ latent coverage .895 at n = 500, gate rate .3, delta .3.
 
 ## Suggested delivery order
 
-1. Resolve the relevant existing correctness defects in [bugs.md](bugs.md).
+1. Resolve the relevant existing correctness defects in the internal bug log (not published in this repository).
    Close remaining G4/G5 methodological gaps using the provenance and
    documentation foundation delivered in G13 and the scale-aware measurement
    contracts delivered in G1-G3.

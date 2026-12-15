@@ -17,9 +17,18 @@ of indicators. Defaults to \code{1} for every item (no reverse-keying).}
 An indicator specification list, consumed by \code{\link[=specify_measurement]{specify_measurement()}}.
 }
 \description{
-Bundles indicator column names, an \code{"ordinal"} scale, and optional
-reverse-key directions for one construct, for use inside
-\code{\link[=specify_measurement]{specify_measurement()}}.
+Use this for survey items answered on an ordered scale with whole-number
+codes, such as a 1-5 agreement scale. It bundles the item column names, the
+\code{"ordinal"} scale, and optional reverse-key directions for one construct,
+for use inside \code{\link[=specify_measurement]{specify_measurement()}}. Nothing is inferred from the data:
+the scale you declare here is the scale that is fitted.
+}
+\examples{
+# Four 1-5 survey items; the last one is worded in the opposite direction.
+ordinal("trust_1", "trust_2", "trust_3", "trust_4", keys = c(1, 1, 1, -1))
+
+# A character vector works too.
+ordinal(paste0("loyalty_", 1:3))
 }
 \seealso{
 Other model specification functions:

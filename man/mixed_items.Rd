@@ -20,6 +20,12 @@ Combines one or more declarations returned by \code{\link[=ordinal]{ordinal()}} 
 directions. Missing keys default to \code{1} for each item in that component.
 This helper does not infer scales or accept \code{\link[=manifest]{manifest()}} declarations.
 }
+\examples{
+mixed_items(
+  ordinal("trust_1", "trust_2", keys = c(1, -1)),
+  continuous("trust_duration")
+)
+}
 \seealso{
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},

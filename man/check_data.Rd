@@ -19,4 +19,14 @@ the conditions that \code{fit_states()} rejects before fitting.
 A data frame inheriting from \code{cssem_data_check} and
 \code{cssem_preflight}.
 }
+\examples{
+data <- simulate_states(n = 60, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+# A zero-row table means no data problems were found.
+check_data(data, model)
+}
 \seealso{\code{\link{check_model}}, \code{\link{fit_states}}}

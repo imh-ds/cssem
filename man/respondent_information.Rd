@@ -22,5 +22,14 @@ for the optional inverse-variance respondent weighting in
 \code{\link[=associate]{associate()}}.
 }
 \examples{
-# respondent_information(fit)
+\donttest{
+data <- simulate_states(n = 150, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+head(respondent_information(fit))
+}
 }

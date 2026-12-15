@@ -80,23 +80,38 @@ cssem_model <- function(constructs, folds = 5L, preset = c("default", "explorato
 
 #' Declare ordinal indicators for a construct
 #'
-#' Bundles indicator column names, an `"ordinal"` scale, and optional
-#' reverse-key directions for one construct, for use inside
-#' [specify_measurement()].
+#' Use this for survey items answered on an ordered scale with whole-number
+#' codes, such as a 1-5 agreement scale. It bundles the item column names, the
+#' `"ordinal"` scale, and optional reverse-key directions for one construct,
+#' for use inside [specify_measurement()]. Nothing is inferred from the data:
+#' the scale you declare here is the scale that is fitted.
 #'
 #' @param ... Character indicator column names. Accepts multiple names or a
 #'   single character vector (e.g. from `paste0()`).
 #' @param keys Optional item directions (`1` or `-1`), recycled to the number
 #'   of indicators. Defaults to `1` for every item (no reverse-keying).
 #' @return An indicator specification list, consumed by [specify_measurement()].
+#' @examples
+#' # Four 1-5 survey items; the last one is worded in the opposite direction.
+#' ordinal("trust_1", "trust_2", "trust_3", "trust_4", keys = c(1, 1, 1, -1))
+#'
+#' # A character vector works too.
+#' ordinal(paste0("loyalty_", 1:3))
 #' @family model specification functions
 #' @export
 ordinal <- function(..., keys = NULL) .indicator_spec("ordinal", ..., keys = keys)
 
 #' Declare continuous indicators for a construct
 #'
+#' Use this for numeric measurements such as minutes, scores, or dollar
+#' amounts. Continuous items are modelled with a linear-Gaussian measurement
+#' model. Combine them with ordinal items in one construct using
+#' [mixed_items()].
+#'
 #' @inheritParams ordinal
 #' @return An indicator specification list, consumed by [specify_measurement()].
+#' @examples
+#' continuous("time_on_task", "response_latency")
 #' @family model specification functions
 #' @export
 continuous <- function(..., keys = NULL) .indicator_spec("continuous", ..., keys = keys)
@@ -112,6 +127,11 @@ continuous <- function(..., keys = NULL) .indicator_spec("continuous", ..., keys
 #'   [continuous()]. Every item name must be unique across the components.
 #' @return A mixed indicator specification consumed by
 #'   [specify_measurement()].
+#' @examples
+#' mixed_items(
+#'   ordinal("trust_1", "trust_2", keys = c(1, -1)),
+#'   continuous("trust_duration")
+#' )
 #' @family model specification functions
 #' @export
 mixed_items <- function(...) {
@@ -164,6 +184,12 @@ mixed_items <- function(...) {
 #'   natural units.
 #' @param keys Optional item direction (`1` or `-1`).
 #' @return An indicator specification list, consumed by [specify_measurement()].
+#' @examples
+#' # A control variable kept in its natural units.
+#' manifest("age", standardize = FALSE)
+#'
+#' # A single-item measure with an externally known reliability.
+#' manifest("life_satisfaction", reliability = 0.85)
 #' @family model specification functions
 #' @export
 manifest <- function(indicator, reliability = 1, standardize = TRUE, keys = NULL) {
@@ -297,11 +323,11 @@ gated <- function(items, given) {
 
 #' Declare a CS-SEM measurement model with construct helpers
 #'
-#' Friendly front door for [cssem_model()]. Each construct is declared with
-#' [ordinal()] or [continuous()], removing the need to spell out
-#' `list(indicators = , scales = )` and its defaults by hand. Use
-#' [manifest()] for a single-item covariate that should enter the structural
-#' model directly rather than through a fitted measurement model.
+#' The first step of every CS-SEM analysis. Name each construct and say which
+#' survey columns measure it, using [ordinal()], [continuous()],
+#' [mixed_items()], or [manifest()]. Use [manifest()] for a single-item
+#' covariate that should enter the structural model directly rather than
+#' through a fitted measurement model. The result is passed to [fit_states()].
 #'
 #' @param ... Named construct declarations, each an [ordinal()],
 #'   [continuous()], [mixed_items()], or [manifest()] call, optionally wrapped
@@ -312,8 +338,12 @@ gated <- function(items, given) {
 #' @return An object of class `cssem_model`.
 #' @examples
 #' model <- specify_measurement(
-#'   Trust = ordinal("trust_1", "trust_2")
+#'   Trust = ordinal("trust_1", "trust_2", keys = c(1, -1)),
+#'   Loyalty = ordinal("loyalty_1", "loyalty_2"),
+#'   Age = manifest("age"),
+#'   folds = 5
 #' )
+#' model
 #' @family model specification functions
 #' @export
 specify_measurement <- function(..., folds = 5L, preset = c("default", "exploratory")) {

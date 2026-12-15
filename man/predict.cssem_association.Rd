@@ -44,3 +44,18 @@ The selected associational structural models are evaluated on construct
 states scored with the fitted measurement encoders. Requested outcome
 indicators are not required; only direct parent indicators are scored.
 }
+\examples{
+\donttest{
+data <- simulate_states(n = 150, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+new_records <- simulate_states(n = 5, seed = 99)
+predict(association, new_records)
+}
+}

@@ -108,6 +108,17 @@
 #' @return An object of class `cssem_measurement_assessment` containing
 #'   `constructs`, `validity`, `item_score_correlations`, `collinearity`, and
 #'   a `methodology` description.
+#' @examples
+#' \donttest{
+#' data <- simulate_states(n = 150, seed = 1)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' measurement_assessment(fit)
+#' }
 #' @export
 measurement_assessment <- function(fit, construct = NULL) {
   assessment_call <- match.call()

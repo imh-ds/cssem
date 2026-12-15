@@ -37,3 +37,11 @@ assignments retain source labels so leakage can be checked before fitting.
 \description{
 Create reusable measurement and outer-validation splits
 }
+\examples{
+data <- simulate_states(n = 60, seed = 1)
+make_splits(data, method = "random", folds = 3, seed = 1)
+
+# Keep every record from the same person in the same fold.
+data$person <- rep(1:20, each = 3)
+make_splits(data, method = "group", folds = 4, group = "person", seed = 1)
+}

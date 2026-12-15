@@ -20,16 +20,20 @@ defaults while iterating locally.}
 An object of class \code{cssem_model}.
 }
 \description{
-Friendly front door for \code{\link[=cssem_model]{cssem_model()}}. Each construct is declared with
-\code{\link[=ordinal]{ordinal()}} or \code{\link[=continuous]{continuous()}}, removing the need to spell out
-\code{list(indicators = , scales = )} and its defaults by hand. Use
-\code{\link[=manifest]{manifest()}} for a single-item covariate that should enter the structural
-model directly rather than through a fitted measurement model.
+The first step of every CS-SEM analysis. Name each construct and say which
+survey columns measure it, using \code{\link[=ordinal]{ordinal()}}, \code{\link[=continuous]{continuous()}},
+\code{\link[=mixed_items]{mixed_items()}}, or \code{\link[=manifest]{manifest()}}. Use \code{\link[=manifest]{manifest()}} for a single-item
+covariate that should enter the structural model directly rather than
+through a fitted measurement model. The result is passed to \code{\link[=fit_states]{fit_states()}}.
 }
 \examples{
 model <- specify_measurement(
-  Trust = ordinal("trust_1", "trust_2")
+  Trust = ordinal("trust_1", "trust_2", keys = c(1, -1)),
+  Loyalty = ordinal("loyalty_1", "loyalty_2"),
+  Age = manifest("age"),
+  folds = 5
 )
+model
 }
 \seealso{
 Other model specification functions:

@@ -1,6 +1,6 @@
 # Migrating to current CS-SEM names
 
-CS-SEM v0.5.0 keeps its earlier exported names as deprecated compatibility
+CS-SEM keeps its earlier exported names as deprecated compatibility
 wrappers. They emit a deprecation warning and forward arguments to the
 replacement shown here. New code should use the current interface. Wrappers
 remain available for compatibility; their future removal is not implied here.

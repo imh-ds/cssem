@@ -62,8 +62,8 @@
 #' multi-item construct is scored from the observed items' likelihood terms;
 #' this is not imputation. A respondent missing every item of a construct
 #' receives the prior mean (a score near zero) and is counted as `prior_only` in
-#' [sample_accounting()]; [associate()] excludes such rows from structural
-#' fitting under its default `"complete"` policy. A missing manifest value has
+#' [sample_accounting()]; [associate()] excludes such rows from the equations that
+#' use that construct (under both its `"available"` default and `"complete"`). A missing manifest value has
 #' no score (`NA`) and is likewise excluded structurally. In text columns, empty
 #' or blank strings and the literal string `"NA"` are read as missing, as
 #' [utils::read.csv()] does by default; any other non-numeric text in a
@@ -75,11 +75,14 @@
 #'   encoders for future scoring, diagnostics, and measurement metadata.
 #' @examples
 #' data <- simulate_states(n = 80, seed = 1)
-#' model <- cssem_model(list(
-#'   A = list(indicators = paste0("a", 1:4), scales = "ordinal"),
-#'   B = list(indicators = paste0("b", 1:4), scales = "ordinal")
-#' ), folds = 3)
-#' fit <- fit_states(model, data, seed = 1, diagnostics = FALSE)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' fit
+#' sample_accounting(fit)
 #' @family measurement fitting functions
 #' @export
 fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
@@ -524,7 +527,16 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
 #'   columns, and an `information_weight` column. Empty when no construct was
 #'   scored with a latent grid.
 #' @examples
-#' # respondent_information(fit)
+#' \donttest{
+#' data <- simulate_states(n = 150, seed = 1)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' head(respondent_information(fit))
+#' }
 #' @export
 respondent_information <- function(fit) {
   if (!inherits(fit, "fit_states")) stop("fit must be a fit_states.", call. = FALSE)

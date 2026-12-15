@@ -166,3 +166,16 @@ their effect on the p-value is unknown, and no conditions outside that design
 were studied. See \code{docs/validation-corrected-p.md} in the package repository.
 }
 
+\examples{
+data <- simulate_states(n = 150, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+association
+effect_ledger(association)
+}

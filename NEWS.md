@@ -1,5 +1,20 @@
 # cssem (development)
 
+## Documentation pass for the first development release
+
+* Added a package overview page (`?cssem`) with a task-ordered workflow and
+  function map, and runnable examples for the core declaration, fitting,
+  association, prediction, and reporting functions (`ordinal()`,
+  `continuous()`, `mixed_items()`, `manifest()`, `specify_measurement()`,
+  `fit_states()`, `associate()`, `effect_ledger()`, `sample_accounting()`,
+  `make_splits()`, `predict()`, `measurement_assessment()`,
+  `check_data()`, `check_model()`).
+* Rewrote the README around install, a runnable first analysis, and a task
+  map; added `URL` and `BugReports` to `DESCRIPTION`.
+* Corrected the `fit_states()` help, which named the wrong default structural
+  missing-data policy (the default is `"available"`), and removed broken links
+  to untracked validation artifacts and internal plans from `docs/`.
+
 ## P-values for ordinal and binary outcomes (2026-12-11)
 
 * `parameter_table()` and `summary()` now report `p_value` for ordinal and

@@ -24,3 +24,17 @@ see \code{\link[=cssem_constraint]{cssem_constraint()}}.
 \description{
 Return effect-level CS-SEM evidence profiles
 }
+\examples{
+\donttest{
+data <- simulate_states(n = 150, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+effect_ledger(association)
+}
+}

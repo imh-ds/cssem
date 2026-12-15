@@ -1240,6 +1240,18 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 #' were studied. See `docs/validation-corrected-p.md` in the package repository.
 #'
 #' @return An object of class `cssem_association`.
+#' @examples
+#' data <- simulate_states(n = 150, seed = 1)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+#' association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+#' association
+#' effect_ledger(association)
 #' @export
 associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smooth_uncertainty = 1,
                              shape_stability_min = .70, shape_alpha = .05, shape_min_gain = .005,
@@ -1805,6 +1817,19 @@ effect_card <- function(association, outcome) {
 #'   `eiv_bootstrap` above zero; see its section on corrected-path p-values. For
 #'   a constrained association, the corrected and predictive columns are `NA`;
 #'   see [cssem_constraint()].
+#' @examples
+#' \donttest{
+#' data <- simulate_states(n = 150, seed = 1)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+#' association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+#' effect_ledger(association)
+#' }
 #' @export
 effect_ledger <- function(association) {
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
