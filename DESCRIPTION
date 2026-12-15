@@ -8,7 +8,8 @@ Authors@R: person(
     email = "hohjini@uci.edu",
     role = c("aut", "cre")
     )
-Description: Research implementation of cross-fitted construct-state modeling for CS-SEM.
+Description: Turns survey items into cross-fitted construct scores and studies how
+    those scores relate to each other. Research implementation of cross-fitted construct-state modeling for CS-SEM.
     It estimates theory-declared manifestation constructs with scale-aware,
     cross-fitted construct states and reports recovery, stability, and
     measurement diagnostics. The associational structural layer selects
@@ -28,6 +29,8 @@ Imports:
     splines,
     stats,
     utils
+URL: https://github.com/imh-ds/cssem
+BugReports: https://github.com/imh-ds/cssem/issues
 License: GPL (>= 3)
 Encoding: UTF-8
 Roxygen: list(markdown = TRUE)

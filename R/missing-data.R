@@ -273,6 +273,17 @@
 #' @return An object of class `cssem_sample_accounting` with `summary`, `rows`,
 #'   `policy`, `input_n`, `retained_n`, `independent_unit_n`, and `unit_summary`
 #'   fields when cluster labels are available.
+#' @examples
+#' \donttest{
+#' data <- simulate_states(n = 150, seed = 1)
+#' model <- specify_measurement(
+#'   A = ordinal(paste0("a", 1:4)),
+#'   B = ordinal(paste0("b", 1:4)),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+#' sample_accounting(fit)
+#' }
 #' @export
 sample_accounting <- function(object, ...) UseMethod("sample_accounting")
 

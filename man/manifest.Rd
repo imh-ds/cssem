@@ -36,6 +36,13 @@ single-item measure (e.g. a validated single-item life-satisfaction
 scale) where an externally known reliability, not an internally
 estimated one, is the right correction input.
 }
+\examples{
+# A control variable kept in its natural units.
+manifest("age", standardize = FALSE)
+
+# A single-item measure with an externally known reliability.
+manifest("life_satisfaction", reliability = 0.85)
+}
 \seealso{
 Other model specification functions:
 \code{\link[=continuous]{continuous()}},

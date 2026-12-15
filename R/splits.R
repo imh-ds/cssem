@@ -59,6 +59,13 @@
 #' @return A `cssem_splits` object with an integer `assignment`, reusable outer
 #'   train/test row IDs, provenance, and independent-unit counts. Grouped
 #'   assignments retain source labels so leakage can be checked before fitting.
+#' @examples
+#' data <- simulate_states(n = 60, seed = 1)
+#' make_splits(data, method = "random", folds = 3, seed = 1)
+#'
+#' # Keep every record from the same person in the same fold.
+#' data$person <- rep(1:20, each = 3)
+#' make_splits(data, method = "group", folds = 4, group = "person", seed = 1)
 #' @export
 make_splits <- function(data, method = c("random", "group", "time"), folds = 5L,
                         group = NULL, time = NULL, seed = 1L) {

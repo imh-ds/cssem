@@ -24,3 +24,15 @@ responses remain valid in the default \code{partial} measurement policy, but a
 prior-only state is identified explicitly rather than counted as observed
 measurement evidence.
 }
+\examples{
+\donttest{
+data <- simulate_states(n = 150, seed = 1)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+sample_accounting(fit)
+}
+}

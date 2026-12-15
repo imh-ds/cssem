@@ -1,12 +1,68 @@
 # CS-SEM
 
-New here? Start with the [tutorial](docs/tutorial.md), a walk-through from raw survey data to a reported analysis.
+**Cross-fitted construct-state structural equation modeling for survey data.**
 
-CS-SEM v0.6.0 is a research package for cross-fitted construct-state
-measurement and a theory-declared structural layer. It estimates
-one-dimensional manifestation constructs from ordinal, continuous, or mixed
-items, then selects supported structural shapes using the resulting locked
-scores. Structural relationships are associational by default.
+CS-SEM turns the items of a questionnaire into one score per construct (a
+"construct state"), then studies how those scores relate to one another. Each
+respondent's score comes from a measurement model trained *without* that
+respondent (cross-fitting), so the scores can be used downstream without
+leaking a person's own answers back into their score. It handles ordinal
+(Likert-type), continuous, and mixed items, missing responses, and skip logic.
+Structural relationships are **associational by default**; causal estimands
+are available only when you declare the assumptions behind them.
+
+> **Development release (v0.6.0).** CS-SEM is a research package. The
+> interface may still change before a stable release, and evidence from
+> simulations covers named scenarios, not every study. See
+> [what has and has not been validated](docs/capabilities.md).
+
+## Installation
+
+CS-SEM is not on CRAN. Install the development version from GitHub:
+
+```r
+# install.packages("pak")
+pak::pak("imh-ds/cssem")
+```
+
+or, with `remotes`:
+
+```r
+# install.packages("remotes")
+remotes::install_github("imh-ds/cssem", build_vignettes = TRUE)
+```
+
+## A first analysis
+
+This runs end to end on simulated survey data (two constructs, four ordinal
+items each), so you can try it without any data of your own:
+
+```r
+library(cssem)
+
+survey <- simulate_states(n = 150, seed = 1)
+
+# 1. Say which columns measure which construct.
+model <- specify_measurement(
+  A = ordinal("a1", "a2", "a3", "a4"),
+  B = ordinal("b1", "b2", "b3", "b4"),
+  folds = 3
+)
+
+# 2. Fit the measurement model and compute cross-fitted scores.
+fit <- fit_states(model, survey, seed = 1, iterations = 30)
+sample_accounting(fit)      # who was kept, who was partly or fully missing
+
+# 3. Declare the structure you want to study, then estimate it.
+structure <- specify_structure(B ~ linear(A), order = c("A", "B"))
+association <- associate(fit, structure, seed = 2)
+
+# 4. Report.
+effect_ledger(association)
+```
+
+With your own data, the declaration step looks like this (reverse-keyed items
+via `keys`, a mix of item types in one construct, and a single-item covariate):
 
 ```r
 model <- specify_measurement(
@@ -26,89 +82,95 @@ structure <- specify_structure(
 )
 association <- associate(fit, structure, seed = 43)
 effect_ledger(association)
-cssem_provenance(association)
+cssem_provenance(association)   # what produced this result
 ```
 
-`ordinal()` declares whole-number category codes; `continuous()` uses a
-linear-Gaussian item model; `mixed_items()` combines those declarations in one
-construct without inferring scales from observed values. Item keys reverse an
-indicator's direction before estimation. Cross-fitted construct scores are
-standardized by default. A `manifest()` covariate bypasses the item encoder and
-is standardized by default; use `standardize = FALSE` to retain its observed
-units. See the [workflow vignette](vignettes/cssem_tutorial.Rmd) for a complete
-example including missingness, outer validation, prediction, and a carefully
-qualified optional causal estimand. For a graph-audited causal estimate,
-`causal_design()` records causal versus associational edges and assumption
-statuses; `causal_validation_manifest()` supplies independent score-level
-validation scenarios. Neither a passing graph audit nor an `assumed` status
-verifies the substantive assumptions for a study.
+`linear()`, `auto_monotone()`, and the other shape labels are formula markers
+read by `specify_structure()`; they are not functions you call on their own.
 
-Beyond the basic workflow, the package also covers:
+## Where to go next
 
-- **Higher-order constructs:** `higher_order()` estimates a second-order state
-  jointly with its first-order components.
-- **Unique effects:** `unique_effects()` asks whether an item or component
-  relates to an outcome beyond its construct.
-- **Skip logic:** `gated(items, given = ~ condition)` declares a block asked
-  only of some respondents; each equation uses the rows that were asked.
-- **Clustered data (experimental):** `associate(effect_level = "within")` or
-  `"between"`.
-- **Survey weights (experimental):** `fit_states(design = list(weights = ))`
-  gives weighted point estimates; intervals ignore the sampling design.
+| I want to... | Start here |
+|---|---|
+| See the whole workflow on one dataset | The tutorial: `vignette("cssem_tutorial")`, or [docs/tutorial.md](docs/tutorial.md) on GitHub |
+| Find a function by task | `?cssem` (the package overview), then `help(package = "cssem")` |
+| Plan a simulation study | `vignette("cssem_study_planning")` |
+| Know what is validated and what is experimental | [Capabilities and evidence](docs/capabilities.md) |
+| Understand the method | [Method specification](docs/method-spec.md) and [associational structure guide](docs/associational-structure.md) |
+| Move from older `cssem_*()` names | [Migration table](docs/migration.md) |
+| Report a bug or ask a question | [GitHub issues](https://github.com/imh-ds/cssem/issues) |
 
-Each has limits, listed in the [capabilities and evidence
-table](docs/capabilities.md).
+## What the package covers
 
-The structural selector compares declared linear, monotone, and smooth shapes
-using repeated cross-validation. It retains at most one nonlinear edge per
-outcome. Formula interactions such as `A:B` are explicit product terms; the
-selector does not search for unlisted interactions. Shadow gaps compare the
-declared model with specified predictive benchmarks and do not establish
-causal direction. `associate()` also reports a reliability-based
-errors-in-variables correction for eligible linear, monotone, and product
-terms. Smooth-edge correction is unavailable, and stabilized correction is
-not an accuracy guarantee. Set `eiv_bootstrap` above zero to add an interval,
-standard error, and bootstrap p-value to each corrected path; the
-[associational structural guide](docs/associational-structure.md#p-values-for-corrected-paths)
-states what that p-value does and does not support.
-Shape labels such as `linear()` and `auto_monotone()` are formula markers parsed
-by `specify_structure()`, not standalone callable functions.
+- **Measurement:** one-dimensional constructs from ordinal, continuous, or
+  mixed items, plus single-item `manifest()` covariates. Item keys reverse an
+  indicator's direction before estimation. Construct scores are standardized
+  by default.
+- **Structure:** the selector compares declared linear, monotone, and smooth
+  shapes with repeated cross-validation and keeps at most one nonlinear edge
+  per outcome. Interactions such as `A:B` are explicit product terms; the
+  selector does not search for interactions you did not list.
+- **Measurement error:** `associate()` reports a reliability-based
+  errors-in-variables correction for eligible linear, monotone, and product
+  terms. Set `eiv_bootstrap` above zero to add an interval, standard error,
+  and bootstrap p-value to each corrected path; the
+  [structural guide](docs/associational-structure.md#p-values-for-corrected-paths)
+  states what that p-value does and does not support. Smooth-edge correction
+  is unavailable, and a stabilized correction is not an accuracy guarantee.
+- **Also available:**
+  - `higher_order()` for a second-order construct estimated jointly with its
+    first-order components;
+  - `unique_effects()` to ask whether an item or component relates to an
+    outcome beyond its construct;
+  - `gated()` for items asked of only some respondents (skip logic);
+  - mediation, moderation, group comparison, held-out validation, and
+    prediction for new respondents;
+  - optional causal estimands: `causal_design()` records causal versus
+    associational edges and assumption statuses. Neither a passing graph audit
+    nor an `assumed` status verifies the substantive assumptions of a study.
+- **Experimental:** within/between-cluster effects
+  (`associate(effect_level = "within")` or `"between"`), survey-weighted point
+  estimates (`fit_states(design = list(weights = ))`; intervals ignore the
+  sampling design), latent-state uncertainty draws, and information-based
+  respondent weighting.
 
-The `retain_data = FALSE` option omits training data frames and row-aligned
-cluster labels while keeping locked scores, encoders, row positions, sample
-accounting, and provenance. Scoring, association, and new-record prediction
-can continue from those stored results. Bootstrap refits and raw-item
-measurement diagnostics require a fit made with `retain_data = TRUE`.
+`retain_data = FALSE` omits the training data frames and row-aligned cluster
+labels from a fit while keeping locked scores, encoders, sample accounting,
+and provenance. Scoring, association, and prediction for new records still
+work; bootstrap refits and raw-item measurement diagnostics need
+`retain_data = TRUE`.
+
+## What it is not
 
 CS-SEM does not fit a global covariance-structure SEM. It does not report
 chi-square, CFI/TLI, RMSEA, or SRMR, and it does not currently fit formative
 constructs, higher-order structures beyond two levels, cross-loadings,
-correlated item errors, or simultaneous feedback models. These are method boundaries, not missing names for predictive
-metrics.
+correlated item errors, or simultaneous feedback models. These are method
+boundaries, not missing names for predictive metrics. The comparator engines
+bundled for benchmarking are dependency-light proxies, not full covariance SEM
+or production PLS-SEM implementations.
 
-The released ordinal measurement envelope and selector evidence cover named
-simulation scenarios. [`supported_envelope()`](man/supported_envelope.Rd) reports
-the thresholds, evaluated job counts, convergence, and release-gate status from
-the checked-in artifact; it is not a universal sample-size rule, a power
-analysis, or a guarantee for a new study. Latent-state uncertainty draws and
-information-based respondent weighting remain experimental. The package's
-dependency-light comparator engines are proxies, not full covariance SEM or
-production PLS-SEM implementations.
+The released ordinal measurement envelope covers named simulation scenarios.
+[`supported_envelope()`](man/supported_envelope.Rd) reports the thresholds,
+job counts, convergence, and release-gate status from the artifact installed
+with the package. It is not a universal sample-size rule, a power analysis, or
+a guarantee for a new study.
 
-See the [capabilities and evidence table](docs/capabilities.md),
-[method specification](docs/method-spec.md),
-[associational structural guide](docs/associational-structure.md), and
-[migration table](docs/migration.md). Release scenarios and outputs are under
-[`tests/internal/validation_results/`](tests/internal/validation_results/).
+## Citing CS-SEM
+
+Run `citation("cssem")` or see [CITATION.cff](CITATION.cff). CS-SEM is
+licensed under GPL (>= 3).
 
 ## Repository layout
 
 | Folder | Contents |
 |---|---|
 | `R/`, `man/`, `NAMESPACE`, `DESCRIPTION` | The R package source and documentation. |
-| `tests/` | Unit tests (`testthat/`) and validation walkthroughs with sample data (`internal/`). |
-| `vignettes/` | Workflow and study-planning vignettes. |
+| `tests/` | Unit tests (`testthat/`) and validation walkthroughs with sample data (`internal/`). Large validation outputs are regenerated by the scripts there and are not tracked. |
+| `vignettes/` | Tutorial and study-planning vignettes. |
 | `inst/` | Shipped data (`extdata/`) and the simulation and validation scripts that the CI workflows call (`scripts/`). |
 | `tools/` | Developer scripts for documentation, testing and validation. |
 | `docs/` | Capabilities, method specification, validation records and migration tables. |
 | `.github/workflows/` | Continuous integration and the simulation and validation workflows. |
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) before proposing a change.

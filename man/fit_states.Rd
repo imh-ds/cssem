@@ -104,8 +104,8 @@ Under \code{missing_policy = "partial"}, a respondent missing some items of a
 multi-item construct is scored from the observed items' likelihood terms;
 this is not imputation. A respondent missing every item of a construct
 receives the prior mean (a score near zero) and is counted as \code{prior_only} in
-\code{\link[=sample_accounting]{sample_accounting()}}; \code{\link[=associate]{associate()}} excludes such rows from structural
-fitting under its default \code{"complete"} policy. A missing manifest value has
+\code{\link[=sample_accounting]{sample_accounting()}}; \code{\link[=associate]{associate()}} excludes such rows from the equations that
+use that construct (under both its \code{"available"} default and \code{"complete"}). A missing manifest value has
 no score (\code{NA}) and is likewise excluded structurally. In text columns, empty
 or blank strings and the literal string \code{"NA"} are read as missing, as
 \code{\link[utils:read.csv]{utils::read.csv()}} does by default; any other non-numeric text in a
@@ -116,10 +116,13 @@ rules to new records.
 
 \examples{
 data <- simulate_states(n = 80, seed = 1)
-model <- cssem_model(list(
-  A = list(indicators = paste0("a", 1:4), scales = "ordinal"),
-  B = list(indicators = paste0("b", 1:4), scales = "ordinal")
-), folds = 3)
-fit <- fit_states(model, data, seed = 1, diagnostics = FALSE)
+model <- specify_measurement(
+  A = ordinal(paste0("a", 1:4)),
+  B = ordinal(paste0("b", 1:4)),
+  folds = 3
+)
+fit <- fit_states(model, data, seed = 1, iterations = 30, diagnostics = FALSE)
+fit
+sample_accounting(fit)
 }
 \concept{measurement fitting functions}

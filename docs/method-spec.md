@@ -170,7 +170,7 @@ real study.
 
 ## Evidence and boundaries
 
-The release artifact, produced with v0.5.0, records recovery for named simulation scenarios.
+The release artifact records recovery for named simulation scenarios.
 `supported_envelope()` returns the thresholds, job counts, convergence, and
 release-gate status from that checked-in artifact. The validated ordinal
 measurement envelope is narrower than the set of implemented scale
