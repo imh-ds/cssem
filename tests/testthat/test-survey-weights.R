@@ -56,3 +56,11 @@ test_that("invalid weights and unsupported combinations are refused", {
   a <- suppressWarnings(associate(w, s, structural_repeats = 1, seed = 1))
   expect_error(indirect_effect(a, "X", "Y"), "survey weights")
 })
+
+test_that("weighted equations keep their own rows when outcomes are missing", {
+  fx <- weighted_fixture(300)
+  fx$data[1:40, paste0("y", 1:4)] <- NA
+  result <- weighted_effect(fx, list(weights = "w"))
+  expect_equal(parameter_table(result$a)$n, 260)
+  expect_true(is.finite(result$latent))
+})

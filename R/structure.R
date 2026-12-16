@@ -1556,6 +1556,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     equation_rows[[outcome]] <- rows
     equation_population[[outcome]] <- .equation_population(fit$model, equation_constructs)
     equation_error_var <- NULL
+    # Survey weights of this equation's own rows.
+    shape_weights <- if (is.null(respondent_weights_all)) NULL else respondent_weights_all[rows]
     if (all(rows)) {
       scores <- global$scores; folds <- global$folds; fold_sets <- global$fold_sets
       posterior_var <- global$posterior_var; respondent_weights <- global$respondent_weights
