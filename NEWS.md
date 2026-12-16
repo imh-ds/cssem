@@ -1,5 +1,11 @@
 # cssem (development)
 
+## Survey weights with missing scores (2026-12-16)
+
+* Fixed: a weighted fit with missing scores failed under the default
+  `missing_policy = "available"`, because one set of weights was not limited to
+  each equation's rows.
+
 ## Documentation pass for the first development release
 
 * Added a package overview page (`?cssem`) with a task-ordered workflow and
