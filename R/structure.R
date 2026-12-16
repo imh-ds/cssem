@@ -495,6 +495,52 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   result
 }
 
+# Robust (sandwich) covariance for a survey-weighted categorical fit. The
+# model-based covariance treats a weight as a count of identical respondents, so
+# it is not valid for sampling weights. Scores are summed within clusters first
+# when clusters are known. Parameter order matches `bread`.
+.categorical_sandwich_vcov <- function(family, fitted, columns, response, weights, clusters = NULL) {
+  columns <- as.matrix(columns)
+  if (family$family == "binomial") {
+    bread <- .binomial_glm_vcov(fitted)
+    scores <- cbind(1, columns) * (weights * (response$values - fitted$fitted.values))
+  } else {
+    bread <- tryCatch(stats::vcov(fitted), error = function(e) NULL)
+    if (is.null(bread)) return(NULL)
+    category <- match(response$values, response$levels); thresholds <- unname(fitted$zeta)
+    eta <- drop(columns %*% fitted$coefficients)
+    upper <- c(thresholds, Inf)[category] - eta; lower <- c(-Inf, thresholds)[category] - eta
+    probability <- pmax(stats::plogis(upper) - stats::plogis(lower), 1e-12)
+    f_upper <- stats::dlogis(upper); f_lower <- stats::dlogis(lower)
+    f_upper[!is.finite(upper)] <- 0; f_lower[!is.finite(lower)] <- 0
+    cut_scores <- matrix(0, length(category), length(thresholds))
+    for (k in seq_along(thresholds))
+      cut_scores[, k] <- ((category == k) * f_upper - (category == k + 1L) * f_lower) / probability
+    scores <- cbind(-columns * ((f_upper - f_lower) / probability), cut_scores) * weights
+  }
+  if (any(!is.finite(bread)) || any(!is.finite(scores))) return(NULL)
+  if (!is.null(clusters)) scores <- rowsum(scores, as.character(clusters))
+  units <- nrow(scores)
+  if (units < 2L) return(NULL)
+  covariance <- bread %*% (crossprod(scores) * units / (units - 1L)) %*% bread
+  dimnames(covariance) <- dimnames(bread)
+  covariance
+}
+
+# MASS::polr() and binomial glm() warn about non-integer counts when weights are
+# sampling weights; that warning does not apply to them.
+.quiet_fractional_counts <- function(expr) withCallingHandlers(expr, warning = function(w) {
+  if (grepl("non-integer #successes", conditionMessage(w))) invokeRestart("muffleWarning")
+})
+
+# Standard errors of the slopes from a sandwich covariance. `offset` skips the
+# intercept row of a binomial covariance.
+.sandwich_se <- function(covariance, labels, predictors, offset) {
+  if (is.null(covariance)) return(stats::setNames(rep(NA_real_, length(labels)), labels))
+  variance <- diag(covariance)[offset + seq_along(predictors)]
+  stats::setNames(ifelse(is.finite(variance) & variance >= 0, sqrt(pmax(variance, 0)), NA_real_), labels)
+}
+
 # Categorical outcomes take main effects as straight lines and declared
 # interactions as products of the two locked scores.
 .categorical_shapes_ok <- function(shapes) {
@@ -516,7 +562,9 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   columns
 }
 
-.fit_shape_model <- function(data, outcome, shapes, family = NULL, weights = NULL) {
+# `weights` are sampling weights (or NULL); `clusters` only affects the robust
+# covariance of a weighted categorical fit.
+.fit_shape_model <- function(data, outcome, shapes, family = NULL, weights = NULL, clusters = NULL) {
   family <- .structural_family(family)
   if (family$family != "gaussian") {
     if (!.categorical_shapes_ok(shapes))
@@ -528,21 +576,28 @@ specify_structure <- function(..., order = NULL, families = NULL) {
       list(shape = "product", terms = .interaction_terms(x)) else list(shape = "linear")), predictors)
     if (family$family == "binomial") {
       design <- cbind(1, columns); colnames(design) <- c("(Intercept)", predictors)
-      fitted <- stats::glm.fit(design, response$values, family = stats::binomial(link = family$link))
+      fitted <- if (is.null(weights))
+        stats::glm.fit(design, response$values, family = stats::binomial(link = family$link)) else
+        stats::glm.fit(design, response$values, weights = weights, family = stats::quasibinomial(link = family$link))
       coefficient <- fitted$coefficients; names(coefficient) <- colnames(design)
       return(list(outcome = outcome, shapes = shapes,
         infos = infos,
         coefficient = coefficient, maps = stats::setNames(as.list(seq.int(2L, ncol(design))), predictors),
-        coefficient_se = .categorical_coefficient_se(family, fitted, predictors),
+        coefficient_se = if (is.null(weights)) .categorical_coefficient_se(family, fitted, predictors) else
+          .sandwich_se(.categorical_sandwich_vcov(family, fitted, columns, response, weights, clusters), predictors, predictors, 1L),
         family = family, levels = response$levels, categorical_fit = fitted,
         predictor_names = predictors))
     }
     frame <- data.frame(.cssem_response = ordered(response$values, levels = response$levels),
       columns, check.names = FALSE)
     formula <- stats::reformulate(as.character(colnames(columns)), response = ".cssem_response")
-    fitted <- MASS::polr(formula, data = frame, Hess = TRUE, method = "logistic", model = TRUE)
+    frame$.cssem_weight <- if (is.null(weights)) rep(1, nrow(frame)) else weights
+    fitted <- .quiet_fractional_counts(MASS::polr(formula, data = frame, weights = .cssem_weight,
+      Hess = TRUE, method = "logistic", model = TRUE))
     coefficient <- fitted$coefficients; names(coefficient) <- predictors
-    coefficient_se <- .categorical_coefficient_se(family, fitted, colnames(columns))
+    coefficient_se <- if (is.null(weights)) .categorical_coefficient_se(family, fitted, colnames(columns)) else
+      .sandwich_se(.categorical_sandwich_vcov(family, fitted, columns, response, weights, clusters),
+        colnames(columns), predictors, 0L)
     names(coefficient_se) <- predictors
     return(list(outcome = outcome, shapes = shapes,
       infos = infos,
@@ -1299,8 +1354,6 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     if (respondent_weighting != "none") stop("Information weighting cannot be combined with survey weights yet.", call. = FALSE)
     if (effect_level != "total") stop("effect_level other than \"total\" does not support survey weights yet.", call. = FALSE)
     if (!is.null(constraints) && isTRUE(constraints$active)) stop("Constraints do not support survey weights yet.", call. = FALSE)
-    if (any(vapply(structure$response_families, function(x) .structural_family(x)$family != "gaussian", logical(1))))
-      stop("Categorical structural outcomes do not support survey weights yet.", call. = FALSE)
     declared_terms <- unlist(lapply(structure$effects, names), use.names = FALSE)
     if (any(vapply(declared_terms, .is_interaction, logical(1))))
       stop("Interactions do not support survey weights yet.", call. = FALSE)
@@ -1556,8 +1609,9 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     equation_rows[[outcome]] <- rows
     equation_population[[outcome]] <- .equation_population(fit$model, equation_constructs)
     equation_error_var <- NULL
-    # Survey weights of this equation's own rows.
+    # Survey weights and clusters of this equation's own rows.
     shape_weights <- if (is.null(respondent_weights_all)) NULL else respondent_weights_all[rows]
+    equation_clusters <- cluster_rows[rows]
     if (all(rows)) {
       scores <- global$scores; folds <- global$folds; fold_sets <- global$fold_sets
       posterior_var <- global$posterior_var; respondent_weights <- global$respondent_weights
@@ -1635,7 +1689,8 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     selected_shapes <- if (select_nonlinear) candidate_meta[[winner]]$shapes else baseline_shapes
     selected <- if (select_nonlinear) nonlinear[[winner]] else baseline
     }
-    full_model <- .fit_shape_model(scores, outcome, selected_shapes, family, weights = shape_weights)
+    full_model <- .fit_shape_model(scores, outcome, selected_shapes, family, weights = shape_weights,
+      clusters = equation_clusters)
     corrected[[outcome]] <- .corrected_effects(scores, outcome, selected_shapes, reliability_vec, eiv_bootstrap, seed,
       weights = respondent_weights, posterior_var = posterior_var, level = level, family = family,
       error_var = equation_error_var, groups = if (is.null(cluster_rows)) NULL else cluster_rows[rows],
@@ -1776,10 +1831,12 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     design_note = if (is.null(design_weights)) NULL else paste(
       "Point estimates use survey weights. Intervals and p-values resample rows (or clusters) with their weights",
       "and ignore strata and the sampling design, so do not read them as design-based.",
+      "Binary and ordinal outcomes use robust (sandwich) standard errors instead, clustered when clusters are given.",
       sprintf("Kish effective sample size %.0f of %d rows.", sum(respondent_weights_all)^2 / sum(respondent_weights_all^2),
         length(respondent_weights_all))),
     effect_level = effect_level, cluster_structure = cluster_structure, cluster_rows = cluster_rows,
     respondent_weighting = respondent_weighting, level = level, scores = scores,
+    design_weights = respondent_weights_all,
     equation_rows = equation_rows, equation_population = unlist(equation_population),
     constraints = constraints, constraint_diagnostics = constraint_diagnostics,
     # Retain the resolved declaration and controls so update.cssem_association()

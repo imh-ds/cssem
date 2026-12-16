@@ -246,7 +246,8 @@ parameter_table.cssem_association <- function(x, ...) {
       p_value <- if (is.finite(se) && se > 0 && is.finite(estimate))
         2 * stats::pnorm(-abs(estimate / se)) else NA_real_
       uncertainty_method <- if (is.finite(se))
-        "model-based Wald interval from the fitted likelihood" else
+        (if (is.null(x$design_weights)) "model-based Wald interval from the fitted likelihood" else
+          "survey-weighted robust (sandwich) Wald interval") else
           "unavailable (likelihood covariance could not be estimated)"
     }
     scale_of <- if (grepl(":", row$predictor[[1L]], fixed = TRUE))

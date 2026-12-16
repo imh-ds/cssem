@@ -52,14 +52,23 @@ marginal_contrast <- function(association, outcome, predictor, values,
       any(!is.finite(as.matrix(data[, required, drop = FALSE]))))
     stop("newdata must contain finite numeric locked scores for every structural predictor.", call. = FALSE)
   family <- .structural_family(model$family)
-  evaluate <- function(fitted_model, target_data) {
+  # Survey weights average the contrast over the population; a supplied
+  # `newdata` is the caller's own target and is averaged as it is.
+  equation_weights <- if (is.null(association$design_weights)) NULL else
+    association$design_weights[.equation_rows_of(association, outcome)]
+  target_weights <- if (is.null(newdata)) equation_weights else NULL
+  average <- function(x, weights) {
+    if (is.null(weights)) return(if (is.matrix(x)) colMeans(x) else mean(x))
+    if (is.matrix(x)) colSums(x * weights) / sum(weights) else stats::weighted.mean(x, weights)
+  }
+  evaluate <- function(fitted_model, target_data, weights = target_weights) {
     low_data <- target_data; high_data <- target_data
     low_data[[predictor]] <- values[[1L]]; high_data[[predictor]] <- values[[2L]]
-    expected <- mean(.predict_shape_model(fitted_model, high_data) -
-      .predict_shape_model(fitted_model, low_data))
-    probabilities <- if (family$family == "gaussian") NULL else colMeans(
+    expected <- average(.predict_shape_model(fitted_model, high_data) -
+      .predict_shape_model(fitted_model, low_data), weights)
+    probabilities <- if (family$family == "gaussian") NULL else average(
       .predict_shape_model(fitted_model, high_data, "probability") -
-        .predict_shape_model(fitted_model, low_data, "probability"))
+        .predict_shape_model(fitted_model, low_data, "probability"), weights)
     c(expected = expected, probabilities)
   }
   point <- evaluate(model, data)
@@ -84,10 +93,12 @@ marginal_contrast <- function(association, outcome, predictor, values,
       bootstrap <- tryCatch({
         sample_rows <- training[indices, , drop = FALSE]
         sample_model <- if (constrained) .constrained_refit(association, sample_rows)[[outcome]] else
-          .fit_shape_model(sample_rows, outcome, model$shapes, family)
+          .fit_shape_model(sample_rows, outcome, model$shapes, family,
+            weights = if (is.null(equation_weights)) NULL else equation_weights[indices])
         if (any(!is.finite(sample_model$coefficient))) NULL else {
           target_data <- if (is.null(newdata)) training[indices, , drop = FALSE] else data
-          statistic <- evaluate(sample_model, target_data)
+          statistic <- evaluate(sample_model, target_data,
+            if (is.null(target_weights)) NULL else equation_weights[indices])
           if (any(!is.finite(statistic))) NULL else statistic
         }
       }, error = function(e) NULL)

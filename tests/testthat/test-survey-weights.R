@@ -57,7 +57,75 @@ test_that("invalid weights and unsupported combinations are refused", {
   expect_error(indirect_effect(a, "X", "Y"), "survey weights")
 })
 
+# Manifest scores, so the population logit slope is the truth to recover.
+weighted_categorical_fixture <- function(n = 900, seed = 5) {
+  set.seed(seed)
+  N <- 40000
+  g <- stats::rbinom(N, 1, .5); x <- stats::rnorm(N)
+  eta <- ifelse(g == 1, 2, .2) * x
+  y <- as.integer(cut(eta + stats::rlogis(N), c(-Inf, -1, 1, Inf)))
+  z <- as.integer(eta + stats::rlogis(N) > 0)
+  p <- ifelse(g == 1, .9, .1)
+  pick <- sample(N, n, prob = p)
+  list(data = data.frame(x = x[pick], y = y[pick], z = z[pick], w = 1 / p[pick]),
+    model = specify_measurement(X = manifest("x", standardize = FALSE),
+      Y = manifest("y", standardize = FALSE), Z = manifest("z", standardize = FALSE), folds = 3),
+    truth = c(Y = unname(MASS::polr(ordered(y) ~ x)$coefficients),
+      Z = unname(stats::coef(stats::glm(z ~ x, family = stats::binomial()))[2])))
+}
+weighted_categorical_structure <- function() specify_structure(Y ~ linear(X), Z ~ linear(X),
+  families = list(Y = ordinal_outcome(), Z = binary_outcome()), order = c("X", "Y", "Z"))
+
+test_that("weighted binary and ordinal paths recover the population with robust errors", {
+  fx <- weighted_categorical_fixture()
+  run <- function(design) {
+    fit <- suppressWarnings(fit_states(fx$model, fx$data, seed = 1, diagnostics = FALSE, design = design))
+    suppressWarnings(associate(fit, weighted_categorical_structure(), structural_repeats = 1, seed = 1))
+  }
+  plain <- run(NULL); weighted <- run(list(weights = "w"))
+  table <- parameter_table(weighted)
+  estimate <- stats::setNames(table$estimate, table$outcome)[c("Y", "Z")]
+  plain_estimate <- stats::setNames(parameter_table(plain)$estimate, parameter_table(plain)$outcome)[c("Y", "Z")]
+  expect_true(all(plain_estimate - fx$truth > .25))
+  expect_true(all(abs(estimate - fx$truth) < .2))
+  expect_match(table$uncertainty_method, "sandwich")
+  expect_equal(table$p_value, 2 * stats::pnorm(-abs(table$estimate / table$se)))
+  expect_match(weighted$design_note, "sandwich")
+
+  # The binary sandwich, written out: bread (X'WDX)^-1, meat from weighted scores.
+  w <- weighted$design_weights; X <- cbind(1, weighted$scores$X); z <- weighted$scores$Z
+  mu <- stats::plogis(drop(X %*% weighted$full_models$Z$coefficient))
+  bread <- solve(crossprod(X * (w * mu * (1 - mu)), X))
+  meat <- crossprod(X * (w * (z - mu))) * length(z) / (length(z) - 1)
+  expect_equal(table$se[table$outcome == "Z"], sqrt((bread %*% meat %*% bread)[2, 2]), tolerance = 1e-5)
+
+  # The average contrast is taken over the weighted population.
+  contrast <- marginal_contrast(weighted, "Z", "X", c(-1, 1), reps = 20)
+  step <- diff(stats::plogis(drop(cbind(1, c(-1, 1)) %*% weighted$full_models$Z$coefficient)))
+  expect_equal(unique(contrast$contrast$estimate), step, tolerance = 1e-6)
+})
+
 test_that("weighted equations keep their own rows when outcomes are missing", {
+  fx <- weighted_categorical_fixture(400)
+  fx$data$y[1:60] <- NA
+  fx$data$z[61:90] <- NA
+  fit <- suppressWarnings(fit_states(fx$model, fx$data, seed = 1, diagnostics = FALSE, design = list(weights = "w")))
+  association <- suppressWarnings(associate(fit, weighted_categorical_structure(), structural_repeats = 1, seed = 1))
+  table <- parameter_table(association)
+  expect_equal(table$n[table$outcome == "Y"], 340)
+  expect_equal(table$n[table$outcome == "Z"], 370)
+  keep <- is.finite(association$scores$Y)
+  reference <- suppressWarnings(MASS::polr(ordered(association$scores$Y[keep]) ~ association$scores$X[keep],
+    weights = association$design_weights[keep]))
+  expect_equal(table$estimate[table$outcome == "Y"], unname(reference$coefficients), tolerance = 1e-4)
+
+  gaussian <- suppressWarnings(associate(fit, specify_structure(Z ~ linear(X), Y ~ linear(X)),
+    structural_repeats = 1, seed = 1))
+  expect_true(all(is.finite(parameter_table(gaussian)$estimate)))
+
+})
+
+test_that("weighted Gaussian equations fit when outcomes are missing", {
   fx <- weighted_fixture(300)
   fx$data[1:40, paste0("y", 1:4)] <- NA
   result <- weighted_effect(fx, list(weights = "w"))
