@@ -1,5 +1,16 @@
 # cssem (development)
 
+## Survey weights: binary and ordinal outcomes (2026-12-16)
+
+* Weighted fits now support binary and ordinal structural outcomes with linear
+  predictors. Their standard errors, intervals and p-values are robust
+  (sandwich) estimates, summed within clusters when clusters are given. Strata
+  and finite-population corrections are still not used.
+* `marginal_contrast()` averages over the weighted population and refits with
+  weights in its bootstrap.
+* Fixed: `marginal_contrast()` on a weighted fit refitted its bootstrap samples
+  without the weights.
+
 ## Survey weights with missing scores (2026-12-16)
 
 * Fixed: a weighted fit with missing scores failed under the default
