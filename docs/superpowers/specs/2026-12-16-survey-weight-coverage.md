@@ -14,14 +14,16 @@ unequal selection is recovered). Intervals have no evidence yet.
 
 ## Population
 
-Latent X and W are standard normal. g and h are independent fair coin flips
-that drive selection; g also changes some slopes, h never does.
+Latent X and W are standard normal. g, k and h are independent fair coin flips
+that drive selection. g changes the slopes on X, k the slope of Y on M, and h
+changes none.
 
 - M = b1(g) X + .2 W + b3(g) X*W + error
-- Y = b2(g) M + 0 X + 0 W + error
+- Y = b2(k) M + 0 X + 0 W + error
 - Z (ordinal, 4 categories) from a proportional-odds model with b4(g) X + 0 W
 
-with b1, b2, b4 = .6 when g = 1 and .2 when g = 0, and b3 = .3 and .1.
+b1 and b4 are .6 when g = 1 and .2 when g = 0; b3 is .3 and .1; b2 is .6 when
+k = 1 and .2 when k = 0.
 
 X, W, M and Y are each measured by four five-category items (loading .75).
 Z is one observed column.
@@ -33,10 +35,10 @@ Z is one observed column.
 | Weight ratio (largest to smallest) | 1 (equal), 3, 9 |
 | Sample size | 500, 1500 |
 
-Six cells, 1,000 replications each. Selection probability rises with g and with
-h; the weight is its inverse. On the log scale g carries two thirds of the
-ratio and h one third. Ratio 1 is the control: a failure there is not caused by
-weighting. The design effect is about 1.2 at ratio 3 and 1.9 at ratio 9.
+Six cells, 1,000 replications each. Selection probability rises with g, k and
+h; the weight is its inverse, and the ratio is split equally between the three
+on the log scale. Ratio 1 is the control: a failure there is not caused by
+weighting. The design effect is about 1.1 at ratio 3 and 1.5 at ratio 9.
 
 Every replication fits one measurement model and one structural model, so all
 quantities below come from the same data:
@@ -50,7 +52,7 @@ quantities below come from the same data:
 | Indirect effect | `indirect_effect()` | (none) | X to Y through M |
 | Causal effect (linear) | `causal_effect()` | (none) | M to Y given X, W |
 | Causal effect (`adjusted_dml`) | `causal_effect()` | (none) | M to Y given X, W |
-| Group difference | `group_comparison()` | groups split on h | groups split on g |
+| Group difference | `group_comparison()` | split on h; split on g for Y on M | split on g for M on X |
 
 The null group split is on h on purpose: the two groups then have different
 weight distributions but equal slopes, which is where permuting labels could go
@@ -63,7 +65,7 @@ ordinal paths and DML in particular), so coverage of the latent value would mix
 bias with interval quality. Each quantity is therefore compared with its
 **population value on the estimator's own scale**: the same model fitted without
 weights to four samples of 25,000 drawn directly from the population, averaged.
-Paths that are zero by construction, and the group split on h, have target 0. Bias against
+Paths that are zero by construction, the group split on h, and the split on g for Y on M, have target 0. Bias against
 the latent value is reported separately and is not gated.
 
 ## Gates
@@ -84,6 +86,15 @@ If intervals fail at every weight ratio including 1, the cause is not the
 weights. If they fail only as the ratio grows, the first suspect is that the
 bootstrap holds the measurement model fixed, and the follow-up is to refit it
 in each replicate on a smaller number of replications.
+
+## Change after the pilot
+
+The first population let g set both the X to M and the M to Y slope. That gives
+X a small direct effect on Y (about 0.031) in the mixed population, so it was
+not a null. The M to Y slope now depends on a third independent selection
+variable k, and the weight ratio is split equally between g, k and h. The group
+split on g for Y on M is therefore a second null check. Pilot results from the
+first population are not reused.
 
 ## Cost
 

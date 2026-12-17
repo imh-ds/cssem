@@ -2,9 +2,10 @@
 # docs/superpowers/specs/2026-12-16-survey-weight-coverage.md. Internal; run by
 # inst/scripts/run-survey-weight-shard.R.
 #
-# Selection depends on two independent coin flips: g, which also changes some
-# slopes, and h, which changes no slope. A respondent's weight is the inverse of
-# their selection probability. Targets are each estimator's own value in the
+# Selection depends on three independent coin flips: g changes the slopes on X,
+# k changes the slope of Y on M, and h changes no slope. k is separate from g so
+# that X and W have exactly no direct effect on Y in the population. A
+# respondent's weight is the inverse of their selection probability. Targets are each estimator's own value in the
 # unweighted population, so coverage is not mixed with attenuation bias.
 
 .swc_manifest <- function() {
@@ -18,25 +19,25 @@
 .swc_scales <- function() {
   .preserve_seed()
   set.seed(20261216L)
-  p <- .swc_latent(2e6L, .5, .5)
+  p <- .swc_latent(2e6L, .5, .5, .5)
   c(m = stats::sd(p$m), y = stats::sd(p$y))
 }
 
-.swc_latent <- function(n, share_g, share_h) {
-  g <- stats::rbinom(n, 1L, share_g); h <- stats::rbinom(n, 1L, share_h)
+.swc_latent <- function(n, share_g, share_k, share_h) {
+  g <- stats::rbinom(n, 1L, share_g); k <- stats::rbinom(n, 1L, share_k); h <- stats::rbinom(n, 1L, share_h)
   x <- stats::rnorm(n); w <- stats::rnorm(n)
   slope <- ifelse(g == 1L, .6, .2)
   m <- slope * x + .2 * w + ifelse(g == 1L, .3, .1) * x * w + stats::rnorm(n)
-  y <- slope * m + stats::rnorm(n)
-  list(g = g, h = h, x = x, w = w, m = m, y = y, slope = slope)
+  y <- ifelse(k == 1L, .6, .2) * m + stats::rnorm(n)
+  list(g = g, k = k, h = h, x = x, w = w, m = m, y = y, slope = slope)
 }
 
-# `ratio` is the largest weight over the smallest; g carries two thirds of it on
-# the log scale. ratio = 1 is an equal-probability sample.
+# `ratio` is the largest weight over the smallest, split equally between g, k
+# and h on the log scale. ratio = 1 is an equal-probability sample.
 .swc_data <- function(n, ratio, scales, seed, loading = .75) {
   set.seed(seed)
-  s_g <- ratio^(2 / 3); s_h <- ratio^(1 / 3)
-  p <- .swc_latent(n, s_g / (1 + s_g), s_h / (1 + s_h))
+  s <- ratio^(1 / 3); share <- s / (1 + s)
+  p <- .swc_latent(n, share, share, share)
   block <- function(z, prefix) {
     out <- lapply(1:4, function(j) findInterval(
       loading * z + sqrt(1 - loading^2) * stats::rnorm(n), c(-1.5, -.5, .5, 1.5)) + 1L)
@@ -45,7 +46,7 @@
   }
   cbind(block(p$x, "x"), block(p$w, "w"), block(p$m / scales[["m"]], "m"), block(p$y / scales[["y"]], "y"),
     data.frame(z = findInterval(p$slope * p$x + stats::rlogis(n), c(-1, 0, 1)) + 1L,
-      weight = 1 / (s_g^p$g * s_h^p$h), group_g = c("a", "b")[p$g + 1L], group_h = c("a", "b")[p$h + 1L],
+      weight = 1 / s^(p$g + p$k + p$h), group_g = c("a", "b")[p$g + 1L], group_h = c("a", "b")[p$h + 1L],
       stringsAsFactors = FALSE))
 }
 
@@ -148,7 +149,7 @@
 }
 
 # Point estimates on one large equal-probability sample of the population, where
-# g and h are each 1 for half of the respondents.
+# g, k and h are each 1 for half of the respondents.
 .swc_target <- function(n, seed, scales = .swc_scales(), iterations = 10L, max_iterations = 20L) {
   data <- .swc_data(n, 1, scales, seed)
   fitted <- .validation_fit_design(.swc_model(), data, seed, NULL, iterations, max_iterations)

@@ -28,8 +28,12 @@ ok_target <- targets[targets$status == "success" & is.finite(targets$estimate), 
 target <- stats::aggregate(estimate ~ quantity, ok_target, mean)
 target$target_sd <- stats::aggregate(estimate ~ quantity, ok_target, stats::sd)$estimate
 names(target)[2L] <- "target"
-# Null paths and the group split that changes no slope are zero by construction.
-zero <- target$quantity %in% c("path Y~X", "path Y~W", "path Z~W") | grepl("^group_h ", target$quantity)
+# Zero by construction: the null paths, the group split that changes no slope,
+# and the split on g for Y ~ M, whose slope does not depend on g. The value the
+# large samples gave is kept beside them as a check.
+target$sample_mean <- target$target
+zero <- target$quantity %in% c("path Y~X", "path Y~W", "path Z~W", "group_g Y~M") |
+  grepl("^group_h ", target$quantity)
 target$target[zero] <- 0
 write_tab(target, "survey-weight-targets.csv")
 
