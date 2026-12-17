@@ -1,5 +1,15 @@
 # cssem (development)
 
+## Flexible causal estimands use their own splits (2026-12-17)
+
+* `causal_effect()` with `adjusted_dml` or `adjusted_ame` now cross-fits on five
+  splits of its own, drawn from `seed` and keeping clusters together, instead of
+  reusing the measurement folds. **Estimates and intervals from these two
+  estimands change**, with or without survey weights. With the usual three
+  folds, `adjusted_dml` standard errors were about 11% too small in the hardest
+  survey-weight setting (500 cases, very unequal weights); with five splits about
+  4% on 400 datasets, and coverage rose from 92.0% to 93.5%.
+
 ## Survey weights: coverage simulation (2026-12-17)
 
 * Weighted intervals and tests were checked by simulation (6,000 replications;
