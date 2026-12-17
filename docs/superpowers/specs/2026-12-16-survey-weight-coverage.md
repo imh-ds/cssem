@@ -1,0 +1,105 @@
+# Survey weights: interval coverage simulation (CSEM-31, stage 5)
+
+Status: owner asked to build and pilot (2026-12-16). Harness in
+`R/survey-weight-validation.R`, workflow
+`.github/workflows/survey-weight-sim.yaml`. The full run needs a separate go.
+
+## Question
+
+With respondent weights only (no strata or clusters), do the 95% intervals and
+.05 tests reported by weighted `cssem` fits behave as stated?
+
+Point estimates have unit tests (equal weights reproduce the unweighted result;
+unequal selection is recovered). Intervals have no evidence yet.
+
+## Population
+
+Latent X and W are standard normal. g and h are independent fair coin flips
+that drive selection; g also changes some slopes, h never does.
+
+- M = b1(g) X + .2 W + b3(g) X*W + error
+- Y = b2(g) M + 0 X + 0 W + error
+- Z (ordinal, 4 categories) from a proportional-odds model with b4(g) X + 0 W
+
+with b1, b2, b4 = .6 when g = 1 and .2 when g = 0, and b3 = .3 and .1.
+
+X, W, M and Y are each measured by four five-category items (loading .75).
+Z is one observed column.
+
+## Design
+
+| Factor | Levels |
+| --- | --- |
+| Weight ratio (largest to smallest) | 1 (equal), 3, 9 |
+| Sample size | 500, 1500 |
+
+Six cells, 1,000 replications each. Selection probability rises with g and with
+h; the weight is its inverse. On the log scale g carries two thirds of the
+ratio and h one third. Ratio 1 is the control: a failure there is not caused by
+weighting. The design effect is about 1.2 at ratio 3 and 1.9 at ratio 9.
+
+Every replication fits one measurement model and one structural model, so all
+quantities below come from the same data:
+
+| Quantity | Function | Null case | Non-null case |
+| --- | --- | --- | --- |
+| Corrected path | `associate(eiv_bootstrap = 499)` | X to Y, W to Y | X to M, M to Y |
+| Corrected interaction | same | (none) | X:W on M |
+| Ordinal path (sandwich) | same | W to Z | X to Z |
+| Conditional slope | `conditional_slopes()` | (none) | X on M at W = -1, 0, 1 |
+| Indirect effect | `indirect_effect()` | (none) | X to Y through M |
+| Causal effect (linear) | `causal_effect()` | (none) | M to Y given X, W |
+| Causal effect (`adjusted_dml`) | `causal_effect()` | (none) | M to Y given X, W |
+| Group difference | `group_comparison()` | groups split on h | groups split on g |
+
+The null group split is on h on purpose: the two groups then have different
+weight distributions but equal slopes, which is where permuting labels could go
+wrong.
+
+## Target values
+
+`cssem` does not remove all attenuation from every quantity (interactions,
+ordinal paths and DML in particular), so coverage of the latent value would mix
+bias with interval quality. Each quantity is therefore compared with its
+**population value on the estimator's own scale**: the same model fitted without
+weights to four samples of 25,000 drawn directly from the population, averaged.
+Paths that are zero by construction, and the group split on h, have target 0. Bias against
+the latent value is reported separately and is not gated.
+
+## Gates
+
+Proposed, per quantity and cell, with 1,000 replications (Monte Carlo standard
+error about .007 at .95):
+
+- **Pass:** coverage .935 to .965; rejection under a null .036 to .064.
+- **Marginal:** coverage .92 to .98; rejection .02 to .08.
+- **Fail:** outside the marginal band.
+
+Also reported without a gate: the ratio of mean reported standard error to the
+standard deviation of the estimates, and, for the naive M to Y slope, the
+coverage of a weighted regression with robust standard errors on the same
+scores as a benchmark.
+
+If intervals fail at every weight ratio including 1, the cause is not the
+weights. If they fail only as the ratio grows, the first suspect is that the
+bootstrap holds the measurement model fixed, and the follow-up is to refit it
+in each replicate on a smaller number of replications.
+
+## Cost
+
+A smoke test on this laptop, with the measurement fit capped at 10 to 20
+iterations as in earlier studies, ran one replication (n = 500, 99 resamples)
+in 43 s. The earlier 3-minute timing used default settings. The pilot (3 of 120
+shards, plus the target jobs) sets the real figure for the full run. The
+repository is public, so standard runners carry no minute charge.
+
+## Build
+
+Follow the categorical-interaction study: `R/` harness, shard and combine
+scripts in `inst/scripts/`, one workflow with a tag trigger, raw results cached
+per shard so a failed shard reruns alone.
+
+## Decisions
+
+The owner accepted 1,000 replications per cell and the gates above. Open: if
+weights in the real data differ by much more than 9 to 1, raise the top level.
