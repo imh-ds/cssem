@@ -46,8 +46,25 @@ cssem_effect <- function(shape = c("auto", "linear", "auto_monotone",
 
 #' Declare a structural response family
 #'
-#' Structural families are explicit because measurement scale declarations do
-#' not determine the likelihood used for an endogenous locked score.
+#' Use these to fit **logit models**: a logistic regression for a yes/no (0/1)
+#' outcome with `binary_outcome()`, or a proportional-odds (cumulative logit)
+#' model for an ordered outcome with `ordinal_outcome()`. Outcomes without a
+#' declaration are fitted as continuous (Gaussian). The family is always
+#' declared explicitly; declaring a column `ordinal()` in the measurement model
+#' does not change how the outcome is fitted.
+#'
+#' The outcome must be a single observed column kept in its original codes.
+#' Declare it with `manifest("column", standardize = FALSE)`; `manifest()`
+#' standardizes by default, and standardized values are no longer 0/1 or whole
+#' numbers. A score built from several items is continuous and cannot be a
+#' binary or ordinal outcome.
+#'
+#' Coefficients are log-odds, with standard errors and Wald p-values that treat
+#' the construct scores as fixed. They are not corrected for measurement error.
+#' Predictors may enter as `linear()` main effects and `A:B` interactions; other
+#' shapes are not available. The indirect-effect, causal and group-comparison
+#' functions fit a categorical outcome as continuous and warn, or refuse it when
+#' the model has an interaction.
 #'
 #' @param family One of `"gaussian"`, `"binomial"` (binary), or
 #'   `"ordinal"`.
@@ -56,6 +73,28 @@ cssem_effect <- function(shape = c("auto", "linear", "auto_monotone",
 #' @param levels Optional numeric outcome levels. Binary levels must be `0, 1`;
 #'   ordinal levels must be unique integer values in increasing order.
 #' @return A validated `cssem_structural_outcome` declaration.
+#' @examples
+#' \donttest{
+#' survey <- simulate_states(n = 300, seed = 1)
+#' set.seed(2)
+#' a <- as.numeric(scale(rowMeans(survey[paste0("a", 1:4)], na.rm = TRUE)))
+#' survey$bought <- rbinom(300, 1, plogis(a))
+#'
+#' model <- specify_measurement(
+#'   A = ordinal("a1", "a2", "a3", "a4"),
+#'   Bought = manifest("bought", standardize = FALSE),
+#'   folds = 3
+#' )
+#' fit <- fit_states(model, survey, seed = 1, iterations = 30,
+#'   diagnostics = FALSE)
+#' structure <- specify_structure(
+#'   Bought ~ linear(A),
+#'   order = c("A", "Bought"),
+#'   families = list(Bought = binary_outcome())
+#' )
+#' association <- associate(fit, structure, structural_repeats = 1, seed = 2)
+#' parameter_table(association)
+#' }
 #' @export
 structural_outcome <- function(family = c("gaussian", "binomial", "ordinal"),
                                link = NULL, levels = NULL) {
@@ -156,7 +195,8 @@ ordinal_outcome <- function(levels = NULL)
 #' @param order Optional character vector giving the user-declared temporal
 #'   order of all constructs.
 #' @param families Optional named list of [structural_outcome()] declarations,
-#'   keyed by endogenous outcome. Omitted outcomes use Gaussian identity.
+#'   keyed by endogenous outcome, for logit models such as [binary_outcome()] or
+#'   [ordinal_outcome()]. Omitted outcomes are continuous (Gaussian identity).
 #' @return An object of class `cssem_structure`.
 #' @export
 cssem_structure <- function(effects, order = NULL, families = NULL) {
@@ -212,7 +252,8 @@ cssem_structure <- function(effects, order = NULL, families = NULL) {
 #' @param order Optional character vector giving the user-declared temporal
 #'   order of all constructs.
 #' @param families Optional named list of [structural_outcome()] declarations,
-#'   keyed by endogenous outcome. Omitted outcomes use Gaussian identity.
+#'   keyed by endogenous outcome, for logit models such as [binary_outcome()] or
+#'   [ordinal_outcome()]. Omitted outcomes are continuous (Gaussian identity).
 #' @return An object of class `cssem_structure`.
 #' @examples
 #' structure <- specify_structure(
@@ -427,6 +468,11 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   .normalize_structural_outcome(family)
 }
 
+.raw_outcome_hint <- function(outcome, coding)
+  sprintf(paste0("A categorical outcome must be a single observed column, %s, declared as ",
+    "%s = manifest(\"<column>\", standardize = FALSE) in specify_measurement(). ",
+    "manifest() standardizes by default."), coding, outcome)
+
 .validate_structural_response <- function(data, outcome, family) {
   family <- .structural_family(family)
   values <- data[[outcome]]
@@ -435,11 +481,13 @@ specify_structure <- function(..., order = NULL, families = NULL) {
     stop(sprintf("Categorical structural outcome '%s' contains non-finite locked scores.", outcome), call. = FALSE)
   if (family$family == "binomial") {
     if (any(!values %in% family$levels))
-      stop(sprintf("Binomial structural outcome '%s' must contain only 0/1 locked scores.", outcome), call. = FALSE)
+      stop(sprintf("Binomial structural outcome '%s' must contain only 0/1 locked scores. %s", outcome,
+        .raw_outcome_hint(outcome, "coded 0/1")), call. = FALSE)
     return(list(values = as.numeric(values), levels = family$levels))
   }
   if (any(values != as.integer(values)))
-    stop(sprintf("Ordinal structural outcome '%s' must contain integer locked-score categories.", outcome), call. = FALSE)
+    stop(sprintf("Ordinal structural outcome '%s' must contain integer locked-score categories. %s", outcome,
+      .raw_outcome_hint(outcome, "coded as whole numbers")), call. = FALSE)
   observed <- sort(unique(as.numeric(values)))
   levels <- if (is.null(family$levels)) observed else family$levels
   if (length(levels) < 2L || any(!values %in% levels))

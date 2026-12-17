@@ -35,7 +35,7 @@ shape search; they are not confirmatory tests of causal effects.
 An interaction must be written explicitly with formula A:B syntax. The
 selector does not discover undeclared interactions, feedback loops, or latent
 interactions, and shape markers cannot wrap an interaction. Gaussian outcomes
-are the default. Explicit binomial and ordinal outcomes are available, with
+are the default. Explicit binomial (logistic) and ordinal (proportional-odds) logit outcomes are available, with
 linear main effects (declared with `linear()`) and `A:B` interactions;
 categorical outcomes do not support EIV correction, information weighting, or
 constrained paths. In a model that also has continuous outcomes,

@@ -34,12 +34,21 @@ mediation.
 }
 }
 
+\section{Binary and ordinal outcomes}{
+
+Outcomes are continuous unless you say otherwise. For logit models, pass
+\code{\link[=binary_outcome]{binary_outcome()}} (logistic regression) or \code{\link[=ordinal_outcome]{ordinal_outcome()}}
+(proportional odds) in the \code{families} argument of \code{\link[=specify_structure]{specify_structure()}}, and
+declare the outcome column with \code{manifest(..., standardize = FALSE)}. See
+\code{\link[=structural_outcome]{structural_outcome()}} for an example and the limits.
+}
+
 \section{Function map}{
 
 \describe{
 \item{Declare}{\code{\link[=specify_measurement]{specify_measurement()}}, \code{\link[=specify_structure]{specify_structure()}},
 \code{\link[=ordinal]{ordinal()}}, \code{\link[=continuous]{continuous()}}, \code{\link[=mixed_items]{mixed_items()}}, \code{\link[=manifest]{manifest()}},
-\code{\link[=gated]{gated()}}, \code{\link[=higher_order]{higher_order()}}}
+\code{\link[=gated]{gated()}}, \code{\link[=higher_order]{higher_order()}}, \code{\link[=binary_outcome]{binary_outcome()}}, \code{\link[=ordinal_outcome]{ordinal_outcome()}}}
 \item{Check}{\code{\link[=check_model]{check_model()}}, \code{\link[=check_data]{check_data()}}, \code{\link[=make_splits]{make_splits()}}}
 \item{Fit}{\code{\link[=fit_states]{fit_states()}}, \code{\link[=score_states]{score_states()}}, \code{\link[=associate]{associate()}}}
 \item{Inspect and report}{\code{\link[=effect_ledger]{effect_ledger()}}, \code{\link[=effect_card]{effect_card()}},

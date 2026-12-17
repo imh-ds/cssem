@@ -53,6 +53,10 @@
 
 ## Documentation pass for the first development release
 
+* The README, tutorial, package overview and `?structural_outcome` now show that
+  `cssem` fits logit models (binary and ordinal outcomes), with a worked example.
+* The error for a categorical outcome that is not in its raw codes now says to
+  declare it with `manifest(..., standardize = FALSE)`.
 * Added a package overview page (`?cssem`) with a task-ordered workflow and
   function map, and runnable examples for the core declaration, fitting,
   association, prediction, and reporting functions (`ordinal()`,

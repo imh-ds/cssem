@@ -88,6 +88,44 @@ cssem_provenance(association)   # what produced this result
 `linear()`, `auto_monotone()`, and the other shape labels are formula markers
 read by `specify_structure()`; they are not functions you call on their own.
 
+## Binary and ordinal outcomes (logit models)
+
+CS-SEM is not limited to continuous outcomes. It fits:
+
+- **logistic regression** for a yes/no outcome, with `binary_outcome()`;
+- **proportional-odds (ordered logit)** models for an ordered outcome, with
+  `ordinal_outcome()`.
+
+Predictors can be construct scores from your items. Keep the outcome column in
+its original codes with `manifest(..., standardize = FALSE)`, then name its
+family in `specify_structure()`:
+
+```r
+# Add a yes/no outcome to the simulated survey from above.
+set.seed(2)
+a <- as.numeric(scale(rowMeans(survey[paste0("a", 1:4)], na.rm = TRUE)))
+survey$bought <- rbinom(nrow(survey), 1, plogis(a))
+
+model <- specify_measurement(
+  A = ordinal("a1", "a2", "a3", "a4"),
+  Bought = manifest("bought", standardize = FALSE),
+  folds = 3
+)
+fit <- fit_states(model, survey, seed = 1, iterations = 30)
+
+structure <- specify_structure(
+  Bought ~ linear(A),
+  order = c("A", "Bought"),
+  families = list(Bought = binary_outcome())   # or ordinal_outcome()
+)
+association <- associate(fit, structure, seed = 2)
+parameter_table(association)   # estimates are log-odds
+```
+
+The coefficients are not corrected for measurement error, and some functions
+(mediation, causal effects, group comparison) do not use the logit model. See
+`?structural_outcome` for the limits.
+
 ## Where to go next
 
 | I want to... | Start here |
@@ -106,6 +144,8 @@ read by `specify_structure()`; they are not functions you call on their own.
   mixed items, plus single-item `manifest()` covariates. Item keys reverse an
   indicator's direction before estimation. Construct scores are standardized
   by default.
+- **Outcomes:** continuous by default; binary (logistic) and ordinal
+  (proportional-odds) logit models when you declare them.
 - **Structure:** the selector compares declared linear, monotone, and smooth
   shapes with repeated cross-validation and keeps at most one nonlinear edge
   per outcome. Interactions such as `A:B` are explicit product terms; the

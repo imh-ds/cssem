@@ -112,7 +112,7 @@ Formula `A:B` terms are explicit product interactions. They are included only
 when declared; shape markers cannot wrap an interaction. The selector does not
 discover unlisted interactions, latent interactions, cycles, or feedback.
 Declared outcome families are Gaussian by default, with optional binomial and
-ordinal structural outcomes. Categorical outcomes support linear main effects
+ordinal logit structural outcomes. Categorical outcomes support linear main effects
 and declared interactions ([simulation check](validation-categorical-interactions.md)), and do not support
 errors-in-variables correction,
 information weighting, or constrained paths.

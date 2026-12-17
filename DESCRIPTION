@@ -9,7 +9,8 @@ Authors@R: person(
     role = c("aut", "cre")
     )
 Description: Turns survey items into cross-fitted construct scores and studies how
-    those scores relate to each other. Research implementation of cross-fitted construct-state modeling for CS-SEM.
+    those scores relate to each other. Outcomes may be continuous, binary
+    (logistic) or ordinal (proportional-odds logit). Research implementation of cross-fitted construct-state modeling for CS-SEM.
     It estimates theory-declared manifestation constructs with scale-aware,
     cross-fitted construct states and reports recovery, stability, and
     measurement diagnostics. The associational structural layer selects

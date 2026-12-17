@@ -195,6 +195,43 @@ assume the same error rate outside those conditions. See the
 [associational structural guide](associational-structure.md) for the
 details.
 
+## Binary and ordinal outcomes (logit models)
+
+`Loyalty` above is a continuous construct score. When the outcome is a yes/no
+answer, CS-SEM can fit a logistic regression instead; for ordered categories it
+can fit a proportional-odds (ordered logit) model. Here we make up a yes/no
+outcome to show the steps. Two things differ from the model above: the outcome
+column is kept as raw 0/1 with `standardize = FALSE`, and its family is named in
+`families`.
+
+```r
+set.seed(31)
+survey <- simulate_states(n = 300, seed = 31)
+a <- as.numeric(scale(rowMeans(survey[paste0("a", 1:4)], na.rm = TRUE)))
+survey$renewed <- rbinom(300, 1, plogis(a))
+
+logit_model <- specify_measurement(
+  A = ordinal("a1", "a2", "a3", "a4"),
+  Renewed = manifest("renewed", standardize = FALSE),
+  folds = 3
+)
+logit_fit <- fit_states(logit_model, survey, seed = 31, iterations = 30,
+  diagnostics = FALSE)
+logit_structure <- specify_structure(
+  Renewed ~ linear(A),
+  order = c("A", "Renewed"),
+  families = list(Renewed = binary_outcome())
+)
+logit_association <- associate(logit_fit, logit_structure,
+  structural_repeats = 1, seed = 31)
+parameter_table(logit_association)
+```
+
+The estimate is a change in the log-odds of renewing for a one-unit change in
+the score for `A`. It is not corrected for measurement error, and its p-value
+treats the scores as fixed. Use `ordinal_outcome()` in the same place for an
+ordered outcome. `?structural_outcome` lists what is and isn't supported.
+
 ## Contrasts and new-record prediction
 
 The marginal contrast compares the expected outcome at two locked-score values.

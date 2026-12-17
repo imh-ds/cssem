@@ -14,7 +14,8 @@ character vector of predictors or a named list of \code{\link[=cssem_effect]{css
 order of all constructs.}
 
 \item{families}{Optional named list of \code{\link[=structural_outcome]{structural_outcome()}} declarations,
-keyed by endogenous outcome. Omitted outcomes use Gaussian identity.}
+keyed by endogenous outcome, for logit models such as \code{\link[=binary_outcome]{binary_outcome()}} or
+\code{\link[=ordinal_outcome]{ordinal_outcome()}}. Omitted outcomes are continuous (Gaussian identity).}
 }
 \value{
 An object of class \code{cssem_structure}.

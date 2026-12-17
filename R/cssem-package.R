@@ -24,11 +24,18 @@
 #'    [validate_outer()] for held-out checks, or [indirect_effect()] for
 #'    mediation.
 #'
+#' @section Binary and ordinal outcomes:
+#' Outcomes are continuous unless you say otherwise. For logit models, pass
+#' [binary_outcome()] (logistic regression) or [ordinal_outcome()]
+#' (proportional odds) in the `families` argument of [specify_structure()], and
+#' declare the outcome column with `manifest(..., standardize = FALSE)`. See
+#' [structural_outcome()] for an example and the limits.
+#'
 #' @section Function map:
 #' \describe{
 #'   \item{Declare}{[specify_measurement()], [specify_structure()],
 #'     [ordinal()], [continuous()], [mixed_items()], [manifest()],
-#'     [gated()], [higher_order()]}
+#'     [gated()], [higher_order()], [binary_outcome()], [ordinal_outcome()]}
 #'   \item{Check}{[check_model()], [check_data()], [make_splits()]}
 #'   \item{Fit}{[fit_states()], [score_states()], [associate()]}
 #'   \item{Inspect and report}{[effect_ledger()], [effect_card()],
