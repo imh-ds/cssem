@@ -54,7 +54,6 @@ test_that("invalid weights and unsupported combinations are refused", {
   expect_error(associate(w, s, respondent_weighting = "information"), "cannot be combined")
   expect_error(bootstrap_model(w, function(f) 1), "survey weights")
   a <- suppressWarnings(associate(w, s, structural_repeats = 1, seed = 1))
-  expect_error(indirect_effect(a, "X", "Y"), "survey weights")
 })
 
 # Manifest scores, so the population logit slope is the truth to recover.
@@ -171,9 +170,6 @@ test_that("weighted interactions and conditional slopes recover the population",
   expect_equal(slopes$slopes$slope[[2L]],
     table$estimate[table$predictor == "A"] + term(weighted)$estimate * centre, tolerance = 1e-6)
   expect_true(all(is.finite(slopes$slopes$ci_low)))
-
-  # Effect functions that do not carry weights still refuse them.
-  expect_error(indirect_effect(weighted, "A", "Y"), "survey weights")
 })
 
 test_that("a mixed model reports p-values for both kinds of outcome", {
@@ -189,4 +185,88 @@ test_that("a mixed model reports p-values for both kinds of outcome", {
   }
   expect_error(associate(fit, specify_structure(Z ~ linear(A), families = list(Z = binary_outcome()),
     order = c("A", "B", "Y", "Z")), eiv_bootstrap = 10), "no continuous outcome")
+})
+
+# X affects M and M affects Y more strongly in the heavily sampled group.
+weighted_effects_fixture <- function(n = 900, seed = 9) {
+  set.seed(seed)
+  N <- 40000
+  g <- stats::rbinom(N, 1, .5); c1 <- stats::rnorm(N); w1 <- stats::rnorm(N)
+  x <- .4 * c1 + stats::rnorm(N)
+  m <- ifelse(g == 1, .8, .2) * x + .3 * c1 + .2 * w1 + stats::rnorm(N)
+  y <- ifelse(g == 1, .8, .2) * m + .2 * x + .3 * c1 + stats::rnorm(N)
+  p <- ifelse(g == 1, .9, .1)
+  pick <- sample(N, n, prob = p)
+  population <- data.frame(c1, x, m, y)
+  slope <- function(formula, name) unname(stats::coef(stats::lm(formula, population))[name])
+  list(data = data.frame(c1 = c1[pick], w1 = w1[pick], x = x[pick], m = m[pick], y = y[pick],
+      half = rep(c("a", "b"), length.out = n), w = 1 / p[pick]),
+    model = specify_measurement(C = manifest("c1", standardize = FALSE), W = manifest("w1", standardize = FALSE),
+      X = manifest("x", standardize = FALSE), M = manifest("m", standardize = FALSE),
+      Y = manifest("y", standardize = FALSE), folds = 3),
+    indirect = slope(m ~ x + c1, "x") * slope(y ~ m + x + c1, "m"),
+    total = slope(y ~ x + c1, "x"))
+}
+weighted_effects_association <- function(fx, design, moderated = FALSE) {
+  fit <- suppressWarnings(fit_states(fx$model, fx$data, seed = 1, diagnostics = FALSE, design = design))
+  structure <- if (moderated)
+    specify_structure(M ~ linear(C) + linear(X) + linear(W) + X:W, Y ~ linear(C) + linear(X) + linear(M),
+      order = c("C", "W", "X", "M", "Y")) else
+    specify_structure(M ~ linear(C) + linear(X), Y ~ linear(C) + linear(X) + linear(M),
+      order = c("C", "W", "X", "M", "Y"))
+  suppressWarnings(associate(fit, structure, structural_repeats = 1, seed = 1))
+}
+weighted_effects_results <- function(a, moderated) {
+  quiet <- suppressWarnings
+  causal <- lapply(c("adjusted_linear", "adjusted_dml", "adjusted_ame"), function(estimand)
+    quiet(causal_effect(a, "X", "Y", adjust = "C", estimand = estimand, eiv_bootstrap = 20)))
+  list(
+    indirect = quiet(indirect_effect(a, "X", "Y", eiv_bootstrap = 20))$summary,
+    causal = vapply(causal, function(x) c(x$adjusted_effect, x$ci_low, x$ci_high, x$robustness_value,
+      x$identification_strength), numeric(5)),
+    causal_indirect = quiet(causal_indirect_effect(a, "X", "Y", adjust = "C", eiv_bootstrap = 20))$summary,
+    groups = quiet(group_comparison(a, "half", permutations = 20))$contrasts,
+    conditional = if (moderated) quiet(conditional_indirect_effect(a, "X", "Y", "W", eiv_bootstrap = 20))$conditional)
+}
+
+test_that("unit weights reproduce every effect function", {
+  skip_on_cran()
+  fx <- weighted_effects_fixture(300)
+  for (moderated in c(FALSE, TRUE)) {
+    plain <- weighted_effects_association(fx, NULL, moderated)
+    unit <- weighted_effects_association(fx, list(weights = rep(2, nrow(fx$data))), moderated)
+    if (moderated) {
+      expect_equal(suppressWarnings(conditional_indirect_effect(unit, "X", "Y", "W", eiv_bootstrap = 20))$conditional,
+        suppressWarnings(conditional_indirect_effect(plain, "X", "Y", "W", eiv_bootstrap = 20))$conditional,
+        tolerance = 1e-6)
+    } else {
+      expect_equal(weighted_effects_results(unit, FALSE), weighted_effects_results(plain, FALSE), tolerance = 1e-6)
+    }
+  }
+})
+
+test_that("weighted effects recover the population under unequal selection", {
+  skip_on_cran()
+  fx <- weighted_effects_fixture(1500)
+  plain <- weighted_effects_association(fx, NULL)
+  weighted <- weighted_effects_association(fx, list(weights = "w"))
+  indirect <- function(a) {
+    s <- suppressWarnings(indirect_effect(a, "X", "Y"))$summary
+    s$naive_effect[s$component == "indirect_total"]
+  }
+  expect_gt(indirect(plain) - fx$indirect, .12)
+  expect_lt(abs(indirect(weighted) - fx$indirect), .1)
+  for (estimand in c("adjusted_linear", "adjusted_dml", "adjusted_ame")) {
+    total <- function(a) suppressWarnings(causal_effect(a, "X", "Y", adjust = "C", estimand = estimand))$adjusted_effect
+    expect_gt(total(plain) - fx$total, .15)
+    expect_lt(abs(total(weighted) - fx$total), .12)
+  }
+  # Each group's path is the weighted slope on that group's rows.
+  groups <- suppressWarnings(group_comparison(weighted, "half", permutations = 0))$group_effects
+  rows <- weighted$fit$input_data$half
+  if (is.null(rows)) rows <- fx$data$half
+  keep <- rows == "a"
+  reference <- stats::lm(M ~ C + X, weighted$scores[keep, ], weights = weighted$design_weights[keep])
+  expect_equal(groups$estimate[groups$outcome == "M" & groups$predictor == "X" & groups$group == "a"],
+    unname(stats::coef(reference)["X"]), tolerance = 1e-6)
 })

@@ -16,7 +16,8 @@
 }
 
 .eiv_adjusted <- function(scores, outcome, treatment, adjust, reliability) {
-  coefficients <- .eiv_coefficients(scores, outcome, c(treatment, adjust), reliability)
+  coefficients <- .eiv_coefficients(scores, outcome, c(treatment, adjust), reliability,
+    weights = attr(scores, "weights"))
   list(naive = unname(coefficients$naive[[treatment]]), corrected = unname(coefficients$corrected[[treatment]]),
        stable = isTRUE(coefficients$stable))
 }
@@ -29,8 +30,10 @@
   keep <- is.finite(x_residual) & is.finite(scores[[treatment]])
   if (sum(keep) < 2L) return(list(strength = 0, treatment_r2 = 1,
     residual_variance = NA_real_, treatment_variance = NA_real_))
-  residual_variance <- mean(x_residual[keep]^2)
-  treatment_variance <- stats::var(scores[[treatment]][keep])
+  weights <- attr(scores, "weights")
+  residual_variance <- .weighted_mean(x_residual[keep]^2, weights[keep])
+  treatment_variance <- if (is.null(weights)) stats::var(scores[[treatment]][keep]) else
+    .weighted_moments(scores[[treatment]][keep], weights[keep])[["var"]]
   strength <- if (!is.finite(residual_variance) || !is.finite(treatment_variance) ||
       treatment_variance <= .Machine$double.eps) 0 else
     max(0, min(1, residual_variance / treatment_variance))
@@ -38,9 +41,9 @@
     residual_variance = residual_variance, treatment_variance = treatment_variance)
 }
 
-.causal_rmse <- function(x) {
+.causal_rmse <- function(x, weights = NULL) {
   if (!length(x) || any(!is.finite(x))) return(NA_real_)
-  sqrt(mean(x^2))
+  sqrt(.weighted_mean(x^2, weights))
 }
 
 # Cross-fitted partially-linear DML: flexible spline nuisances remove nonlinear
@@ -53,30 +56,34 @@
   formula_x <- stats::as.formula(paste(treatment, "~", nuisance))
   formula_y <- stats::as.formula(paste(outcome, "~", nuisance))
   x_residual <- y_residual <- rep(NA_real_, n)
+  weights <- attr(scores, "weights")
+  w <- if (is.null(weights)) rep(1, n) else weights
   for (fold in sort(unique(folds))) {
     train <- folds != fold; test <- folds == fold
-    model_x <- stats::lm(formula_x, scores[train, , drop = FALSE])
-    model_y <- stats::lm(formula_y, scores[train, , drop = FALSE])
+    training <- scores[train, , drop = FALSE]; attr(training, "weights") <- weights[train]
+    model_x <- .weighted_lm(formula_x, training)
+    model_y <- .weighted_lm(formula_y, training)
     x_residual[test] <- scores[[treatment]][test] - stats::predict(model_x, scores[test, , drop = FALSE])
     y_residual[test] <- scores[[outcome]][test] - stats::predict(model_y, scores[test, , drop = FALSE])
   }
   keep <- is.finite(x_residual) & is.finite(y_residual)
   x_residual <- x_residual[keep]; y_residual <- y_residual[keep]; m <- length(x_residual)
+  w <- w[keep]
   identification <- .flexible_identification(scores, treatment,
     { residual <- rep(NA_real_, n); residual[keep] <- x_residual; residual })
   nuisance_diagnostics <- list(method = "cross_fitted_spline_nuisance",
-    treatment_rmse = .causal_rmse(x_residual), outcome_rmse = .causal_rmse(y_residual),
+    treatment_rmse = .causal_rmse(x_residual, w), outcome_rmse = .causal_rmse(y_residual, w),
     folds = length(unique(folds)), evaluated_n = m, spline_df = spline_df)
-  denominator <- sum(x_residual^2)
+  denominator <- sum(w * x_residual^2)
   invalid <- m < 2L || !is.finite(denominator) || denominator <=
     .Machine$double.eps * max(1, sum(y_residual^2))
   if (invalid) return(list(estimate = NA_real_, se = NA_real_, ci_low = NA_real_,
     ci_high = NA_real_, df = m - spline_df * length(adjust) - 2L,
     identification_strength = identification$strength, treatment_r2 = identification$treatment_r2,
     stable = FALSE, nuisance_diagnostics = nuisance_diagnostics))
-  theta <- sum(x_residual * y_residual) / denominator
+  theta <- sum(w * x_residual * y_residual) / denominator
   score <- x_residual * (y_residual - theta * x_residual)
-  se <- sqrt(mean(score^2) / mean(x_residual^2)^2 / m)
+  se <- sqrt(sum(w^2 * score^2)) / denominator
   stable <- is.finite(theta) && is.finite(se) && identification$strength >= .10
   list(estimate = theta, se = se, ci_low = theta - 1.96 * se, ci_high = theta + 1.96 * se,
     df = m - spline_df * length(adjust) - 2L, identification_strength = identification$strength,
@@ -96,14 +103,16 @@
 # Whether the treatment residual looks Gaussian and homoskedastic, the
 # conditions under which (X - m(C)) / Var(X | C) is the average derivative's
 # Riesz representer (minus the derivative of the log conditional density).
-.riesz_diagnostic <- function(x_residual, predicted_x) {
+.riesz_diagnostic <- function(x_residual, predicted_x, weights = NULL) {
   keep <- is.finite(x_residual) & is.finite(predicted_x)
   r <- x_residual[keep]; m <- predicted_x[keep]
+  w <- weights[keep]
   if (length(r) < 10L || stats::sd(r) <= 0) return(list(skewness = NA_real_, excess_kurtosis = NA_real_,
     heteroskedasticity_r2 = NA_real_, status = "unavailable"))
-  z <- (r - mean(r)) / stats::sd(r)
-  skewness <- mean(z^3); excess_kurtosis <- mean(z^4) - 3
-  hetero <- if (stats::sd(m) > 0) summary(stats::lm(I(r^2) ~ m))$r.squared else 0
+  z <- (r - .weighted_mean(r, w)) / (if (is.null(w)) stats::sd(r) else sqrt(.weighted_moments(r, w)[["var"]]))
+  skewness <- .weighted_mean(z^3, w); excess_kurtosis <- .weighted_mean(z^4, w) - 3
+  squared <- data.frame(r2 = r^2, m = m); attr(squared, "weights") <- w
+  hetero <- if (stats::sd(m) > 0) summary(.weighted_lm(r2 ~ m, squared))$r.squared else 0
   ok <- abs(skewness) <= .RIESZ_MAX_ABS_SKEW && abs(excess_kurtosis) <= .RIESZ_MAX_ABS_EXCESS_KURTOSIS &&
     hetero <= .RIESZ_MAX_HETEROSKEDASTICITY_R2
   list(skewness = skewness, excess_kurtosis = excess_kurtosis, heteroskedasticity_r2 = hetero,
@@ -132,11 +141,14 @@
   score <- rep(NA_real_, n)
   x_residual <- rep(NA_real_, n)
   outcome_residual <- rep(NA_real_, n)
+  weights <- attr(scores, "weights")
+  w <- if (is.null(weights)) rep(1, n) else weights
   for (fold in sort(unique(folds))) {
     train <- folds != fold; test <- folds == fold
-    model_y <- stats::lm(formula_y, scores[train, , drop = FALSE])
-    model_x <- stats::lm(formula_x, scores[train, , drop = FALSE])
-    residual_variance <- mean(stats::residuals(model_x)^2)
+    training <- scores[train, , drop = FALSE]; attr(training, "weights") <- weights[train]
+    model_y <- .weighted_lm(formula_y, training)
+    model_x <- .weighted_lm(formula_x, training)
+    residual_variance <- .weighted_mean(stats::residuals(model_x)^2, weights[train])
     predicted_x <- stats::predict(model_x, scores[test, , drop = FALSE])
     x_residual[test] <- scores[[treatment]][test] - predicted_x
     if (!is.finite(residual_variance) || residual_variance <=
@@ -150,18 +162,19 @@
     score[test] <- derivative + riesz * (scores[[outcome]][test] - fitted_y)
   }
   identification <- .flexible_identification(scores, treatment, x_residual)
-  riesz <- .riesz_diagnostic(x_residual, scores[[treatment]] - x_residual)
+  riesz <- .riesz_diagnostic(x_residual, scores[[treatment]] - x_residual, weights)
   keep <- is.finite(score) & is.finite(x_residual) & is.finite(outcome_residual)
-  score <- score[keep]; m <- length(score)
+  score <- score[keep]; m <- length(score); w <- w[keep]
   nuisance_diagnostics <- list(method = "cross_fitted_spline_nuisance",
-    treatment_rmse = .causal_rmse(x_residual[keep]),
-    outcome_rmse = .causal_rmse(outcome_residual[keep]),
+    treatment_rmse = .causal_rmse(x_residual[keep], w),
+    outcome_rmse = .causal_rmse(outcome_residual[keep], w),
     folds = length(unique(folds)), evaluated_n = m, spline_df = spline_df)
   if (m < 2L) return(list(estimate = NA_real_, se = NA_real_, ci_low = NA_real_, ci_high = NA_real_,
     df = m - spline_df * (length(adjust) + 1L) - 1L,
     identification_strength = identification$strength, treatment_r2 = identification$treatment_r2,
     stable = FALSE, nuisance_diagnostics = nuisance_diagnostics, riesz_diagnostic = riesz))
-  estimate <- mean(score); se <- stats::sd(score) / sqrt(m)
+  estimate <- sum(w * score) / sum(w)
+  se <- sqrt(sum(w^2 * (score - estimate)^2) * m / (m - 1)) / sum(w)
   stable <- is.finite(estimate) && is.finite(se) && identification$strength >= .10
   list(estimate = estimate, se = se, ci_low = estimate - 1.96 * se, ci_high = estimate + 1.96 * se,
        df = m - spline_df * (length(adjust) + 1L) - 1L,
@@ -255,7 +268,6 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   estimand <- match.arg(estimand)
   flexible <- estimand %in% c("adjusted_dml", "adjusted_ame")
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
-  .refuse_design_weights(association, "causal_effect()")
   .refuse_level_effects(association, "causal_effect()")
   .refuse_categorical_interaction(association, "causal_effect()")
   .refuse_constrained(association, "causal_effect")
@@ -266,6 +278,8 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   # Under missing_policy = "available" some rows lack a score on these constructs.
   causal_rows <- apply(is.finite(as.matrix(scores[, constructs, drop = FALSE])), 1L, all)
   scores <- scores[causal_rows, , drop = FALSE]
+  weights <- if (is.null(association$design_weights)) NULL else association$design_weights[causal_rows]
+  attr(scores, "weights") <- weights
   if (treatment %in% c(outcome, adjust) || outcome %in% adjust) stop("treatment, outcome, and adjust must be distinct.", call. = FALSE)
   .refuse_higher_order_overlap(association, constructs, "causal_effect")
   .refuse_gated_causal(association, constructs, "causal_effect")
@@ -306,17 +320,17 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
   # Identification: how much treatment variation survives adjustment, and how
   # well the adjustment set predicts each. Little residual treatment variation
   # means the effect is weakly identified. (Common to both estimands.)
-  treatment_r2 <- if (length(adjust)) summary(stats::lm(stats::reformulate(adjust, treatment), scores))$r.squared else 0
-  outcome_r2 <- if (length(adjust)) summary(stats::lm(stats::reformulate(adjust, outcome), scores))$r.squared else 0
+  treatment_r2 <- if (length(adjust)) summary(.weighted_lm(stats::reformulate(adjust, treatment), scores))$r.squared else 0
+  outcome_r2 <- if (length(adjust)) summary(.weighted_lm(stats::reformulate(adjust, outcome), scores))$r.squared else 0
   identification_strength <- 1 - treatment_r2
-  treatment_nuisance <- if (length(adjust)) stats::lm(stats::reformulate(adjust, treatment), scores) else
-    stats::lm(stats::reformulate(character(0), treatment), scores)
-  outcome_nuisance <- stats::lm(stats::reformulate(c(treatment, adjust), outcome), scores)
+  treatment_nuisance <- if (length(adjust)) .weighted_lm(stats::reformulate(adjust, treatment), scores) else
+    .weighted_lm(stats::reformulate(character(0), treatment), scores)
+  outcome_nuisance <- .weighted_lm(stats::reformulate(c(treatment, adjust), outcome), scores)
   nuisance_diagnostics <- list(method = "linear_adjustment",
     adjustment_treatment_r2 = treatment_r2, adjustment_outcome_r2 = outcome_r2,
     outcome_model_r2 = summary(outcome_nuisance)$r.squared,
-    treatment_rmse = .causal_rmse(stats::residuals(treatment_nuisance)),
-    outcome_rmse = .causal_rmse(stats::residuals(outcome_nuisance)), evaluated_n = nrow(scores))
+    treatment_rmse = .causal_rmse(stats::residuals(treatment_nuisance), weights),
+    outcome_rmse = .causal_rmse(stats::residuals(outcome_nuisance), weights), evaluated_n = nrow(scores))
 
   if (flexible) {
     folds <- association$folds
@@ -326,8 +340,8 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
     }
     fit_flexible <- if (estimand == "adjusted_ame") .dml_average_derivative(scores, outcome, treatment, adjust, folds, spline_df)
       else .dml_partial_linear(scores, outcome, treatment, adjust, folds, spline_df)
-    unadjusted <- unname(stats::coef(stats::lm(stats::reformulate(treatment, outcome), scores))[treatment])
-    adjusted_naive <- unname(stats::coef(stats::lm(stats::reformulate(c(treatment, adjust), outcome), scores))[treatment])
+    unadjusted <- unname(stats::coef(.weighted_lm(stats::reformulate(treatment, outcome), scores))[treatment])
+    adjusted_naive <- unname(stats::coef(.weighted_lm(stats::reformulate(c(treatment, adjust), outcome), scores))[treatment])
     adjusted_effect <- fit_flexible$estimate; interval <- c(fit_flexible$ci_low, fit_flexible$ci_high)
     identification_strength <- fit_flexible$identification_strength
     treatment_r2 <- fit_flexible$treatment_r2
@@ -366,12 +380,13 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
 
     interval <- c(NA_real_, NA_real_)
     if (eiv_bootstrap > 0L) {
-      draws <- .eiv_bootstrap(scores, outcome, c(treatment, adjust), used_reliability, eiv_bootstrap, seed)
+      draws <- .eiv_bootstrap(scores, outcome, c(treatment, adjust), used_reliability, eiv_bootstrap, seed,
+        weights = weights)
       if (!is.null(draws) && any(is.finite(draws[, treatment]))) interval <- stats::quantile(draws[, treatment], c(.025, .975), na.rm = TRUE, names = FALSE)
     }
 
     # Sensitivity: robustness value from the adjusted OLS t-statistic.
-    adjusted_ols <- stats::lm(stats::reformulate(c(treatment, adjust), outcome), scores)
+    adjusted_ols <- .weighted_lm(stats::reformulate(c(treatment, adjust), outcome), scores)
     coefficient_table <- summary(adjusted_ols)$coefficients
     robustness_value <- .robustness_value(coefficient_table[treatment, "t value"], adjusted_ols$df.residual)
 

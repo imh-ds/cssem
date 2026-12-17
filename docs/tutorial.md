@@ -458,8 +458,8 @@ intraclass correlation is low.
 
 Survey weights are given as `fit_states(design = list(weights = "w"))`. They
 weight the point estimates. Intervals and p-values do not account for strata
-or the sampling design, and the printout says so. Linear paths, interactions
-and `conditional_slopes()` are supported; binary and ordinal outcomes get
+or the sampling design, and the printout says so. Linear paths, interactions,
+conditional slopes, mediation, causal effects and group comparisons are supported; binary and ordinal outcomes get
 robust (sandwich) standard errors.
 
 ## Optional causal estimand

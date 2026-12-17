@@ -36,7 +36,7 @@
 .mediation_robustness <- function(scores, y, y_predictors, mediators) {
   direct <- intersect(mediators, y_predictors)
   if (!length(direct)) return(NA_real_)
-  model <- stats::lm(stats::reformulate(y_predictors, y), scores)
+  model <- .weighted_lm(stats::reformulate(y_predictors, y), scores)
   table <- summary(model)$coefficients
   values <- vapply(direct, function(m)
     if (m %in% rownames(table)) .robustness_value(table[m, "t value"], model$df.residual) else NA_real_, numeric(1))
@@ -45,14 +45,14 @@
 
 .mediation_admissibility <- function(scores, structure, x, y, adjust, mediators, reliability) {
   # Identification: residual treatment variation after the adjustment set.
-  treatment_r2 <- summary(stats::lm(stats::reformulate(adjust, x), scores))$r.squared
+  treatment_r2 <- summary(.weighted_lm(stats::reformulate(adjust, x), scores))$r.squared
   identification_strength <- 1 - treatment_r2
   # Nuisance quality: how well each stage model's declared predictors explain it.
   y_predictors <- .declared_predictors(structure, y)
-  outcome_r2 <- summary(stats::lm(stats::reformulate(y_predictors, y), scores))$r.squared
+  outcome_r2 <- summary(.weighted_lm(stats::reformulate(y_predictors, y), scores))$r.squared
   mediator_r2 <- vapply(mediators, function(m) {
     predictors <- .declared_predictors(structure, m)
-    if (!length(predictors)) NA_real_ else summary(stats::lm(stats::reformulate(predictors, m), scores))$r.squared
+    if (!length(predictors)) NA_real_ else summary(.weighted_lm(stats::reformulate(predictors, m), scores))$r.squared
   }, numeric(1))
   robustness_value <- .mediation_robustness(scores, y, y_predictors, mediators)
   path_constructs <- unique(c(x, mediators, y, adjust))
@@ -186,7 +186,6 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   .preserve_seed()
   estimand <- match.arg(estimand)
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association.", call. = FALSE)
-  .refuse_design_weights(association, "causal_indirect_effect()")
   .refuse_level_effects(association, "causal_indirect_effect()")
   .refuse_categorical_interaction(association, "causal_indirect_effect()")
   .refuse_constrained(association, "causal_indirect_effect")
@@ -210,6 +209,8 @@ causal_indirect_effect <- function(association, x, y, adjust, mediators = NULL,
   path_rows <- .path_population(association, x, y, "causal_indirect_effect")$rows &
     apply(is.finite(as.matrix(scores[, adjust, drop = FALSE])), 1L, all)
   scores <- scores[path_rows, , drop = FALSE]
+  if (!is.null(association$design_weights))
+    attr(scores, "weights") <- association$design_weights[path_rows]
 
   structure <- association$structure
   paths <- .structure_paths(structure, x, y)

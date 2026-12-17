@@ -104,6 +104,27 @@
   c(mean = m, var = sum(w * (x - m)^2) / (1 - sum(w^2)))
 }
 
+# Survey weights travel with a score frame as its "weights" attribute. Without
+# one, every helper below reduces to the unweighted computation.
+.weighted_mean <- function(x, weights = NULL) {
+  if (is.null(weights)) return(mean(x, na.rm = TRUE))
+  keep <- is.finite(x)
+  sum(x[keep] * weights[keep]) / sum(weights[keep])
+}
+
+.score_spread <- function(scores, name) {
+  weights <- attr(scores, "weights")
+  if (is.null(weights)) return(.safe_scale(scores[[name]]))
+  spread <- sqrt(.weighted_moments(scores[[name]], weights)[["var"]])
+  if (!is.finite(spread) || spread == 0) 1 else spread
+}
+
+.weighted_lm <- function(formula, scores) {
+  weights <- attr(scores, "weights")
+  if (is.null(weights)) return(stats::lm(formula, scores))
+  do.call(stats::lm, list(formula = formula, data = scores, weights = weights))
+}
+
 # Estimators that do not carry survey weights must say so rather than ignore them.
 .refuse_design_weights <- function(object, what) {
   if (!is.null(object$design_weights) || !is.null(object$fit$design_weights))

@@ -60,7 +60,7 @@
   for (b in seq_len(replicates)) {
     resampled <- .resample_scores(scores)
     refit <- .refit_models(resampled, shapes_by_outcome)
-    spread <- .safe_scale(resampled[[moderator]])
+    spread <- .score_spread(resampled, moderator)
     nc <- .moderated_conditional(refit, resampled, order, x, y, paths, moderator, levels, delta)
     naive_conditional[b, ] <- nc; naive_index[b] <- .moderated_index(nc, levels, spread)
     if (disattenuate && !is.null(reliability)) {
@@ -154,7 +154,7 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   # eligible rows.
   if (outcome %in% names(association$full_models)) {
     eq_rows <- .equation_rows_of(association, outcome)
-    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows, weighted = TRUE)
+    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows)
   }
   .refuse_categorical_interaction(association, "conditional_slopes()", outcome)
   population <- .equation_population_of(association, outcome)
@@ -316,7 +316,7 @@ conditional_indirect_effect <- function(association, x, y, moderator, levels = c
     if (!length(values) || all(is.na(values))) NA_real_ else min(values, na.rm = TRUE)
   }
 
-  spread <- .safe_scale(scores[[moderator]])
+  spread <- .score_spread(scores, moderator)
   naive_conditional <- .moderated_conditional(models, scores, order, x, y, paths, moderator, levels, delta)
   naive_index <- .moderated_index(naive_conditional, levels, spread)
   disattenuated <- !is.null(reliability)

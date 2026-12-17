@@ -260,7 +260,8 @@ print.cssem_measurement_invariance <- function(x, ...) {
   for (g in target_labels) {
     keep <- labels == g & apply(as.matrix(scores[, required, drop = FALSE]), 1L, function(x) all(is.finite(x)))
     n <- sum(keep); model <- NULL
-    if (n >= length(shapes) + 3L) model <- tryCatch(.fit_shape_model(scores[keep, , drop = FALSE], outcome, shapes), error = function(e) NULL)
+    if (n >= length(shapes) + 3L) model <- tryCatch(.fit_shape_model(scores[keep, , drop = FALSE], outcome, shapes,
+      weights = attr(scores, "weights")[keep]), error = function(e) NULL)
     for (predictor in names(shapes)) {
       scalar <- shapes[[predictor]] %in% c("linear", "product")
       available <- scalar && !is.null(model)
@@ -425,7 +426,6 @@ group_comparison <- function(association, group, reference = NULL, permutations 
   comparison_call <- match.call()
   .preserve_seed()
   if (!inherits(association, "cssem_association")) stop("association must be a cssem_association object.", call. = FALSE)
-  .refuse_design_weights(association, "group_comparison()")
   .refuse_level_effects(association, "group_comparison()")
   .refuse_categorical_interaction(association, "group_comparison()")
   gated <- .gated_constructs_in(association, names(association$scores))
@@ -451,8 +451,12 @@ group_comparison <- function(association, group, reference = NULL, permutations 
       targets, shapes, association$constraints, as.integer(permutations), level)
     group_effects <- solved$group_effects; contrasts <- solved$contrasts
   } else {
+    # Survey weights stay with their respondents, including when labels are
+    # permuted.
+    pooled <- association$scores
+    attr(pooled, "weights") <- association$design_weights
     group_effects <- do.call(rbind, lapply(names(shapes), function(outcome)
-      .group_shape_effects(association$scores, resolved$values, outcome, shapes[[outcome]], resolved$labels)))
+      .group_shape_effects(pooled, resolved$values, outcome, shapes[[outcome]], resolved$labels)))
     rows <- list(); index <- 0L
     for (outcome in names(shapes)) for (predictor in names(shapes[[outcome]])) for (target in targets) {
       shape <- shapes[[outcome]][[predictor]]
@@ -461,6 +465,7 @@ group_comparison <- function(association, group, reference = NULL, permutations 
       complete <- pair & apply(as.matrix(association$scores[, score_columns, drop = FALSE]), 1L,
         function(x) all(is.finite(x)))
       labels_pair <- resolved$values[complete]; scores_pair <- association$scores[complete, , drop = FALSE]
+      attr(scores_pair, "weights") <- association$design_weights[complete]
       observed <- .group_edge_difference(scores_pair, labels_pair, outcome, predictor, shapes[[outcome]], target, reference)
       null <- rep(NA_real_, as.integer(permutations))
       if (isTRUE(observed[["available"]]) && permutations > 0L && length(unique(labels_pair)) == 2L) {
