@@ -2,7 +2,7 @@
 
 Status: owner asked to build and pilot (2026-12-16). Harness in
 `R/survey-weight-validation.R`, workflow
-`.github/workflows/survey-weight-sim.yaml`. The full run needs a separate go.
+`.github/workflows/survey-weight-sim.yaml`. The full run finished on 2026-12-17; see Results.
 
 ## Question
 
@@ -114,3 +114,33 @@ per shard so a failed shard reruns alone.
 
 The owner accepted 1,000 replications per cell and the gates above. Open: if
 weights in the real data differ by much more than 9 to 1, raise the top level.
+
+## Results
+
+Full run 50007528153 (commit 360495e, 2026-12-17): 6,000 replications, no failed
+jobs, 99.9% of measurement fits converged.
+
+| Gate | Pass | Marginal | Fail |
+| --- | --- | --- | --- |
+| Coverage (quantity by cell) | 79 | 4 | 1 |
+| Rejection under a null | 32 | 4 | 0 |
+
+- **Fail:** `causal_effect(estimand = "adjusted_dml")`, ratio 9, n = 500:
+  coverage .909. The same cell at n = 1500 gave .948, and `adjusted_linear` was
+  .953 to .962 in all six cells. The cause has not been examined.
+- **Marginal coverage:** conditional slope at W = -1, n = 500, ratios 1 and 3
+  (.932, .934); corrected Y on M, ratio 3, n = 1500 (.967); corrected Y on X,
+  ratio 9, n = 1500 (.933, rejection .067).
+- **Marginal rejection, otherwise conservative:** group differences on h,
+  .027 to .035 in three cells.
+- Bias against the estimator-scale target was at most .014 in every cell.
+
+Limits: design effect up to about 1.5; no strata or clusters; normal latent
+variables, four five-category items per construct; n = 500 and 1500. Not
+simulated: binary outcomes, `marginal_contrast()`, `adjusted_ame`,
+`conditional_indirect_effect()`, `causal_indirect_effect()`. Group differences
+were checked for false positives and have no interval.
+
+The run predates the change to the interaction correction in pull request 16.
+Comparing both versions on three datasets (n = 500, ratio 9), estimates moved by
+at most .004 and interval ends by at most .016. The full study was not rerun.

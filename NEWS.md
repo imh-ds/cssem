@@ -1,5 +1,14 @@
 # cssem (development)
 
+## Survey weights: coverage simulation (2026-12-17)
+
+* Weighted intervals and tests were checked by simulation (6,000 replications;
+  respondent weights only, design effect up to about 1.5, n = 500 and 1500).
+  Coverage met the .935 to .965 standard in 79 of 84 checks and was close in 4.
+  The exception: `causal_effect()` with `adjusted_dml` covered 91% at n = 500
+  with the most unequal weights. Binary outcomes and some functions were not
+  simulated; see `docs/superpowers/specs/2026-12-16-survey-weight-coverage.md`.
+
 ## Survey weights: effect and group functions (2026-12-16)
 
 * `indirect_effect()`, `conditional_indirect_effect()`, `causal_effect()` (all
@@ -8,7 +17,7 @@
   their models with the weights, and resample each respondent together with
   their weight. `group_comparison()` p-values still come from permuting group
   labels. None of these intervals account for strata or clusters of a sampling
-  design, and their coverage has not been checked by simulation.
+  design.
   `unique_effects()` and `bootstrap_model()` still refuse weights.
 
 ## Survey weights: interactions, and mixed-model p-values (2026-12-16)
