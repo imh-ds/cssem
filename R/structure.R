@@ -812,12 +812,53 @@ specify_structure <- function(..., order = NULL, families = NULL) {
 # from the predictor covariance before solving the normal equations. Error in the
 # outcome inflates residual variance but does not bias the slope, so only
 # predictor reliabilities enter. Returns naive (uncorrected) and corrected slopes.
+#
+# With product terms D_e is not diagonal. Writing each observed construct as
+# X = T + E, with errors independent of the true states and of one another, the
+# error in the column X_a * X_b is T_a E_b + E_a T_b + E_a E_b, so it is
+# correlated with the errors of the columns X_a, X_b and of any other product
+# that shares a constituent:
+#   cov(err X_a, err X_a X_b)     = s_a E[X_b]
+#   cov(err X_a X_c, err X_b X_c) = s_c E[X_a X_b]            (a != b)
+#   var(err X_a X_b)              = s_a E[X_b^2] + s_b E[X_a^2] - s_a s_b
+# where s_k is the error variance of construct k. These are raw moments of the
+# scores as coded, which is what makes the corrected fit invariant to shifting
+# or rescaling a construct (for example coding a moderator 0/1 or standardized),
+# provided the constituents' main effects are in the model.
+.product_error_covariance <- function(scores, predictors, error_variance, w) {
+  parts <- lapply(predictors, .predictor_constructs)
+  moment <- function(a, b) sum(w * scores[[a]] * scores[[b]]) / sum(w)
+  average <- function(a) sum(w * scores[[a]]) / sum(w)
+  entry <- function(i, j) {
+    a <- parts[[i]]; b <- parts[[j]]
+    if (length(a) > length(b)) { held <- a; a <- b; b <- held }
+    if (length(b) == 1L) return(if (a == b) error_variance[[a]] else 0)
+    if (length(a) == 1L)
+      return(error_variance[[a]] * ((b[[1L]] == a) * average(b[[2L]]) + (b[[2L]] == a) * average(b[[1L]])))
+    total <- 0
+    for (k in 1:2) for (l in 1:2) if (a[[k]] == b[[l]]) {
+      m <- a[[3L - k]]; n <- b[[3L - l]]
+      total <- total + error_variance[[a[[k]]]] * (moment(m, n) - if (m == n) error_variance[[m]] else 0)
+    }
+    # The E_a E_b E_c E_d term, nonzero only for matching pairs (twice over for
+    # a squared term, assuming normal errors).
+    if (setequal(a, b)) total <- total + error_variance[[a[[1L]]]] * error_variance[[a[[2L]]]] *
+      (if (a[[1L]] == a[[2L]]) 2 else 1)
+    total
+  }
+  p <- length(predictors)
+  out <- matrix(0, p, p, dimnames = list(predictors, predictors))
+  for (i in seq_len(p)) for (j in seq_len(p)) out[i, j] <- entry(i, j)
+  out
+}
+
 .eiv_coefficients <- function(scores, outcome, predictors, reliability, weights = NULL, posterior_var = NULL,
                               reliability_floor = 0.15, condition_ratio = 0.10, error_var = NULL,
                               cross_cov = NULL) {
   interaction <- vapply(predictors, .is_interaction, logical(1))
   X <- .predictor_matrix(scores, predictors); y <- scores[[outcome]]
   w <- if (is.null(weights)) rep(1, nrow(X)) else weights
+  has_product <- any(interaction)
   # Posterior-variance reweighting is only defined for construct predictors; skip
   # it when an interaction term is present.
   pv <- if (is.null(posterior_var) || any(interaction)) NULL else as.matrix(posterior_var[, predictors, drop = FALSE])
@@ -844,13 +885,16 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   diagnostic$singular <- diagnostic$rank < ncol(Szz) || !is.finite(diagnostic$condition_number)
   naive <- tryCatch(drop(solve(Szz, Szy)), error = function(e) na)
   # Weighted marginal reliability when per-respondent posterior variances are
-  # available, otherwise the construct-level reliability estimate. An interaction
-  # term's reliability is the product of its constituents' reliabilities (the
-  # reliability of a product of standardized error-laden scores), so the
-  # interaction coefficient is disattenuated too rather than left attenuated.
-  rel <- vapply(predictors, function(predictor)
-    if (.is_interaction(predictor)) prod(reliability[.interaction_terms(predictor)]) else unname(reliability[predictor]), numeric(1))
-  names(rel) <- predictors
+  # available, otherwise the construct-level reliability estimate. With product
+  # terms the correction is built from the constituent constructs, so `rel` is
+  # indexed by construct (including one that only appears inside a product).
+  constructs <- if (has_product) unique(unlist(lapply(predictors, .predictor_constructs))) else predictors
+  rel <- stats::setNames(unname(reliability[constructs]), constructs)
+  scores <- scores[keep, , drop = FALSE]
+  score_var <- if (has_product) vapply(constructs, function(nm) {
+    x <- scores[[nm]]; sum(w * (x - sum(w * x) / sw)^2) / sw
+  }, numeric(1)) else diag(Szz)
+  names(score_var) <- constructs
   if (!is.null(pv)) {
     signal <- diag(Szz); error <- colSums(pv * w) / sw
     rel_w <- signal / (signal + error)
@@ -864,9 +908,9 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   # would overstate it, because posterior variances are relative to the
   # population prior.
   if (!is.null(error_var)) {
-    e <- unname(error_var[predictors])
-    usable <- !interaction & is.finite(e)
-    if (any(usable)) rel[usable] <- 1 - e[usable] / diag(Szz)[usable]
+    e <- unname(error_var[constructs])
+    usable <- is.finite(e) & score_var > 0
+    if (any(usable)) rel[usable] <- 1 - e[usable] / score_var[usable]
   }
   diagnostic$score_var <- stats::setNames(diag(Szz), predictors)
   diagnostic$outcome_var <- sum(w * yc^2) / sw
@@ -888,15 +932,31 @@ specify_structure <- function(..., order = NULL, families = NULL) {
   # `stable` flags when the limiting engaged, so a caller can see that the
   # reported estimate is not the full correction.
   effective <- pmax(rel, reliability_floor)
-  De <- diag((1 - effective) * diag(Szz), nrow = length(predictors))
-  base <- tryCatch(min(eigen(Szz, symmetric = TRUE, only.values = TRUE)$values), error = function(e) NA_real_)
-  shrink <- 1; corrected_cov <- Szz - De
-  if (is.finite(base)) {
-    iteration <- 0L
-    while (iteration < 25L && min(eigen(corrected_cov, symmetric = TRUE, only.values = TRUE)$values) < condition_ratio * base) {
-      shrink <- shrink * 0.8; corrected_cov <- Szz - shrink * De; iteration <- iteration + 1L
+  De <- if (has_product)
+    .product_error_covariance(scores, predictors, (1 - effective) * score_var, w) else
+    diag((1 - effective) * diag(Szz), nrow = length(predictors))
+  # The ill-conditioning test compares the corrected covariance with the
+  # observed one. With product terms it is made on the observed covariance's own
+  # metric (both pre- and post-multiplied by its inverse square root), so that
+  # recoding a constituent cannot change how much is subtracted.
+  reference <- Szz; error_part <- De
+  if (has_product) {
+    root <- tryCatch(chol(Szz), error = function(e) NULL)
+    if (!is.null(root)) {
+      inverse <- backsolve(root, diag(nrow(root)))
+      reference <- diag(nrow(root)); error_part <- crossprod(inverse, De %*% inverse)
     }
   }
+  smallest <- function(m) min(eigen(m, symmetric = TRUE, only.values = TRUE)$values)
+  base <- tryCatch(smallest(reference), error = function(e) NA_real_)
+  shrink <- 1
+  if (is.finite(base)) {
+    iteration <- 0L
+    while (iteration < 25L && smallest(reference - shrink * error_part) < condition_ratio * base) {
+      shrink <- shrink * 0.8; iteration <- iteration + 1L
+    }
+  }
+  corrected_cov <- Szz - shrink * De
   diagnostic$corrected_condition_number <- tryCatch(unname(kappa(corrected_cov)), error = function(e) NA_real_)
   requested_strength <- mean(1 - pmin(pmax(rel, 0), 1))
   effective_strength <- mean(shrink * (1 - effective))

@@ -47,8 +47,8 @@ Reports the slope of \code{predictor} on \code{outcome} at levels of a \code{mod
 Johnson-Neyman region: the range of the moderator over which the conditional
 slope is distinguishable from zero. The moderator must appear in a declared
 \code{predictor}-by-\code{moderator} interaction on the outcome. The focal main effect
-and interaction term are disattenuated; the interaction uses the product of
-the constituent construct reliabilities.
+and interaction term are disattenuated, using the measurement-error
+covariance of the product and its constituents.
 }
 \examples{
 # conditional_slopes(association, "Y", "M", "W", eiv_bootstrap = 500)

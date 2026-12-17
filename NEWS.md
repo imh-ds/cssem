@@ -1,5 +1,19 @@
 # cssem (development)
 
+## Fixed: corrected interaction effects depended on how a construct was coded
+
+* The errors-in-variables correction treated the measurement error of a product
+  term `A:B` as unrelated to that of `A`, of `B` and of other products sharing a
+  construct, which holds only for centred, unrelated constructs. A 0/1 moderator
+  left unstandardized could shift the corrected `A:B` estimate by many times its
+  size, and even a standardized one could bias it when the predictor's variance
+  differs between groups. The correction now uses the full error covariance of
+  the products, so it no longer changes with the coding (keep both main effects
+  in the model). Corrected estimates, intervals and p-values for models with
+  interactions change, including all coefficients of an equation that has one,
+  and so do `conditional_slopes()` and the corrected conditional effects.
+  Models without interactions are unaffected.
+
 ## Survey weights: effect and group functions (2026-12-16)
 
 * `indirect_effect()`, `conditional_indirect_effect()`, `causal_effect()` (all

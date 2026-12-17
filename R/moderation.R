@@ -123,8 +123,8 @@
 #' Johnson-Neyman region: the range of the moderator over which the conditional
 #' slope is distinguishable from zero. The moderator must appear in a declared
 #' `predictor`-by-`moderator` interaction on the outcome. The focal main effect
-#' and interaction term are disattenuated; the interaction uses the product of
-#' the constituent construct reliabilities.
+#' and interaction term are disattenuated, using the measurement-error
+#' covariance of the product and its constituents.
 #'
 #' @param association A `cssem_association` from [associate()].
 #' @param outcome Outcome construct carrying the moderated effect.

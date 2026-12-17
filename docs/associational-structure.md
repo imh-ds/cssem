@@ -55,7 +55,13 @@ For eligible Gaussian linear, monotone, and product terms, associate() can
 report a reliability-based errors-in-variables correction. It corrects
 predictor measurement error with a stabilized covariance adjustment; the
 reliability floor or covariance shrinkage may affect the result, so correction
-is not an accuracy guarantee. Smooth terms are not corrected. Optional
+is not an accuracy guarantee. For a product term `A:B` the correction uses the
+error covariance between the product, its constituents and other products that
+share one, assuming errors unrelated to the true states and to each other.
+Corrected interactions therefore do not depend on how a construct is coded (for
+example a 0/1 or a standardized moderator), provided both main effects are in
+the model; the main-effect coefficients are still slopes at the other
+construct's zero. Smooth terms are not corrected. Optional
 corrected-effect bootstrap intervals condition on the selected shapes.
 respondent_weighting = "information" remains experimental and is off by
 default.
