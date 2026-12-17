@@ -111,7 +111,7 @@
 .mediation_effect <- function(models, scores, order, x, y, delta, active, residuals = .node_residuals(models, scores)) {
   baseline_y <- .propagate_y(models, scores, order, x, y, 0, active, residuals)
   shifted_y <- .propagate_y(models, scores, order, x, y, delta, active, residuals)
-  mean(shifted_y - baseline_y, na.rm = TRUE) / delta
+  .weighted_mean(shifted_y - baseline_y, attr(scores, "weights")) / delta
 }
 
 # Raw total, direct, total-indirect, and per-path effects for one model set.

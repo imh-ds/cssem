@@ -1,5 +1,16 @@
 # cssem (development)
 
+## Survey weights: effect and group functions (2026-12-16)
+
+* `indirect_effect()`, `conditional_indirect_effect()`, `causal_effect()` (all
+  three estimands), `causal_indirect_effect()` and `group_comparison()` now
+  accept weighted associations. They average over the weighted population, fit
+  their models with the weights, and resample each respondent together with
+  their weight. `group_comparison()` p-values still come from permuting group
+  labels. None of these intervals account for strata or clusters of a sampling
+  design, and their coverage has not been checked by simulation.
+  `unique_effects()` and `bootstrap_model()` still refuse weights.
+
 ## Survey weights: interactions, and mixed-model p-values (2026-12-16)
 
 * Weighted fits now accept interactions, including the measurement-error
