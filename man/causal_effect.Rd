@@ -39,7 +39,8 @@ cross-fitted doubly-robust average marginal effect (average derivative
 assume a constant slope, so it is the right summary when the treatment effect
 is nonlinear in the treatment. Both flexible estimands are computed on the
 denoised construct states; \code{"adjusted_ame"} is then disattenuated when
-\code{disattenuate = TRUE} (see that argument). The average
+\code{disattenuate = TRUE} (see that argument). Both cross-fit on five splits of their own, drawn
+from \code{seed}, keeping each cluster in one split. The average
 derivative's influence-function correction assumes the treatment is
 Gaussian with constant variance given the adjustment set, an outcome model
 additive in treatment and confounder splines, and a treatment density that
@@ -68,7 +69,8 @@ sensitivity curve (\code{"adjusted_linear"} only).}
 \item{spline_df}{Spline degrees of freedom per confounder (and per treatment,
 for \code{"adjusted_ame"}) for the flexible-estimand nuisances.}
 
-\item{seed}{Bootstrap seed.}
+\item{seed}{Seed for the bootstrap and for the splits of the flexible
+estimands.}
 
 \item{design}{Optional \code{\link[=causal_design]{causal_design()}} for graph and assumption auditing.
 When supplied, a causal label additionally requires an admissible backdoor

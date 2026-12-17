@@ -127,7 +127,8 @@ jobs, 99.9% of measurement fits converged.
 
 - **Fail:** `causal_effect(estimand = "adjusted_dml")`, ratio 9, n = 500:
   coverage .909. The same cell at n = 1500 gave .948, and `adjusted_linear` was
-  .953 to .962 in all six cells. The cause has not been examined.
+  .953 to .962 in all six cells. The cause was examined afterwards (next
+  section).
 - **Marginal coverage:** conditional slope at W = -1, n = 500, ratios 1 and 3
   (.932, .934); corrected Y on M, ratio 3, n = 1500 (.967); corrected Y on X,
   ratio 9, n = 1500 (.933, rejection .067).
@@ -144,3 +145,19 @@ were checked for false positives and have no interval.
 The run predates the change to the interaction correction in pull request 16.
 Comparing both versions on three datasets (n = 500, ratio 9), estimates moved by
 at most .004 and interval ends by at most .016. The full study was not rerun.
+
+## The `adjusted_dml` shortfall
+
+The flexible estimands reused the three measurement folds for cross-fitting.
+400 refits of the failing cell, with the full run's seeds:
+
+| Splits used by DML | SE / empirical SD | Coverage |
+| --- | --- | --- |
+| Measurement folds (3) | .893 | .920 |
+| 3 new random splits | .912 | .920 |
+| 5 new random splits | .962 | .935 |
+
+Five splits lowered the spread of the estimates by about 8% (bootstrap 90%
+interval 4 to 12%). A bias of about -.01 remains. `causal_effect()` now draws five
+splits of its own for `adjusted_dml` and `adjusted_ame`. The full study was not
+rerun, and `adjusted_ame` was not tested for coverage.
