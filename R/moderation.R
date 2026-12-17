@@ -15,7 +15,15 @@
 # the slope at one year old. Convert once, here.
 .moderator_values <- function(scores, moderator, levels) {
   column <- scores[[moderator]]
-  centre <- mean(column, na.rm = TRUE); spread <- .safe_scale(column)
+  weights <- attr(scores, "weights")
+  if (is.null(weights)) {
+    centre <- mean(column, na.rm = TRUE); spread <- .safe_scale(column)
+  } else {
+    # Levels describe the population, so its weighted mean and spread set them.
+    keep <- is.finite(column)
+    centre <- stats::weighted.mean(column[keep], weights[keep])
+    spread <- sqrt(.weighted_moments(column[keep], weights[keep])[["var"]])
+  }
   centre + levels * spread
 }
 
@@ -146,7 +154,7 @@ conditional_slopes <- function(association, outcome, predictor, moderator, level
   # eligible rows.
   if (outcome %in% names(association$full_models)) {
     eq_rows <- .equation_rows_of(association, outcome)
-    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows)
+    scores <- .tag_clusters(scores[eq_rows, , drop = FALSE], association, eq_rows, weighted = TRUE)
   }
   .refuse_categorical_interaction(association, "conditional_slopes()", outcome)
   population <- .equation_population_of(association, outcome)

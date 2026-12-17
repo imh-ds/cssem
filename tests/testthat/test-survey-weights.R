@@ -132,3 +132,61 @@ test_that("weighted Gaussian equations fit when outcomes are missing", {
   expect_equal(parameter_table(result$a)$n, 260)
   expect_true(is.finite(result$latent))
 })
+
+# The interaction differs between a heavily and a lightly sampled group, so
+# ignoring the weights overstates it.
+weighted_interaction_fixture <- function(n = 900, seed = 7) {
+  set.seed(seed)
+  N <- 40000
+  g <- stats::rbinom(N, 1, .5); a <- stats::rnorm(N); b <- stats::rnorm(N)
+  y <- .2 * a + .2 * b + ifelse(g == 1, .6, 0) * a * b + stats::rnorm(N)
+  z <- as.integer(a + stats::rlogis(N) > 0)
+  p <- ifelse(g == 1, .9, .1)
+  pick <- sample(N, n, prob = p)
+  list(data = data.frame(a = a[pick], b = b[pick], y = y[pick], z = z[pick], w = 1 / p[pick]),
+    model = specify_measurement(A = manifest("a", standardize = FALSE), B = manifest("b", standardize = FALSE),
+      Y = manifest("y", standardize = FALSE), Z = manifest("z", standardize = FALSE), folds = 3),
+    truth = unname(stats::coef(stats::lm(y ~ a * b))["a:b"]))
+}
+
+test_that("weighted interactions and conditional slopes recover the population", {
+  fx <- weighted_interaction_fixture()
+  structure <- specify_structure(Y ~ A + B + A:B, order = c("A", "B", "Y", "Z"))
+  run <- function(design) {
+    fit <- suppressWarnings(fit_states(fx$model, fx$data, seed = 1, diagnostics = FALSE, design = design))
+    suppressWarnings(associate(fit, structure, structural_repeats = 1, seed = 1, eiv_bootstrap = 50))
+  }
+  plain <- run(NULL); weighted <- run(list(weights = "w"))
+  term <- function(x) { t <- parameter_table(x); t[t$predictor == "A:B", ] }
+  expect_gt(term(plain)$estimate - fx$truth, .15)
+  expect_lt(abs(term(weighted)$estimate - fx$truth), .12)
+  expect_true(is.finite(term(weighted)$p_value))
+
+  slopes <- conditional_slopes(weighted, "Y", "A", "B", eiv_bootstrap = 50)
+  table <- parameter_table(weighted)
+  expect_equal(slopes$interaction, term(weighted)$estimate, tolerance = 1e-6)
+  w <- weighted$design_weights; moderator <- weighted$scores$B
+  centre <- stats::weighted.mean(moderator, w)
+  expect_equal(slopes$slopes$moderator_value[[2L]], centre, tolerance = 1e-8)
+  expect_equal(slopes$slopes$slope[[2L]],
+    table$estimate[table$predictor == "A"] + term(weighted)$estimate * centre, tolerance = 1e-6)
+  expect_true(all(is.finite(slopes$slopes$ci_low)))
+
+  # Effect functions that do not carry weights still refuse them.
+  expect_error(indirect_effect(weighted, "A", "Y"), "survey weights")
+})
+
+test_that("a mixed model reports p-values for both kinds of outcome", {
+  fx <- weighted_interaction_fixture(400)
+  structure <- specify_structure(Y ~ linear(A), Z ~ linear(A),
+    families = list(Z = binary_outcome()), order = c("A", "B", "Y", "Z"))
+  for (design in list(NULL, list(weights = "w"))) {
+    fit <- suppressWarnings(fit_states(fx$model, fx$data, seed = 1, diagnostics = FALSE, design = design))
+    a <- suppressWarnings(associate(fit, structure, structural_repeats = 1, seed = 1, eiv_bootstrap = 50))
+    table <- parameter_table(a)
+    expect_setequal(table$outcome, c("Y", "Z"))
+    expect_true(all(is.finite(table$p_value)))
+  }
+  expect_error(associate(fit, specify_structure(Z ~ linear(A), families = list(Z = binary_outcome()),
+    order = c("A", "B", "Y", "Z")), eiv_bootstrap = 10), "no continuous outcome")
+})
