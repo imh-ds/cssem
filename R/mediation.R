@@ -154,8 +154,8 @@
   for (outcome in names(models)) {
     model <- models[[outcome]]; if (is.null(model)) next
     predictors <- names(model$shapes)
-    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, posterior_var = posterior_var,
-      error_var = error_var)
+    coefficients <- .eiv_coefficients(scores, outcome, predictors, reliability, weights = attr(scores, "weights"),
+      posterior_var = posterior_var, error_var = error_var)
     slopes <- vapply(predictors, function(predictor) {
       # Linear, monotone, and product (interaction) edges carry a disattenuated
       # slope; smooth edges keep the naive slope.
@@ -250,7 +250,8 @@
   refit <- vector("list", length(shapes_by_outcome)); names(refit) <- names(shapes_by_outcome)
   for (outcome in names(shapes_by_outcome)) {
     shapes <- shapes_by_outcome[[outcome]]
-    if (!is.null(shapes)) refit[[outcome]] <- .fit_shape_model(scores, outcome, shapes)
+    if (!is.null(shapes)) refit[[outcome]] <- .fit_shape_model(scores, outcome, shapes,
+      weights = attr(scores, "weights"))
   }
   refit
 }

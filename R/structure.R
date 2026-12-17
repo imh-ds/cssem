@@ -1354,14 +1354,15 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
     if (respondent_weighting != "none") stop("Information weighting cannot be combined with survey weights yet.", call. = FALSE)
     if (effect_level != "total") stop("effect_level other than \"total\" does not support survey weights yet.", call. = FALSE)
     if (!is.null(constraints) && isTRUE(constraints$active)) stop("Constraints do not support survey weights yet.", call. = FALSE)
-    declared_terms <- unlist(lapply(structure$effects, names), use.names = FALSE)
-    if (any(vapply(declared_terms, .is_interaction, logical(1))))
-      stop("Interactions do not support survey weights yet.", call. = FALSE)
-    # Survey weights support linear paths only: every edge is fixed linear.
-    if (!is.null(fixed_shapes) && any(unlist(lapply(fixed_shapes, function(x) vapply(x, function(s)
-      !identical(if (inherits(s, "cssem_effect")) s$shape else s, "linear"), logical(1))))))
-      stop("Survey weights support linear paths only.", call. = FALSE)
-    fixed_shapes <- lapply(structure$effects, function(x) stats::setNames(rep("linear", length(x)), names(x)))
+    # Survey weights support linear paths and their products only: every main
+    # effect is fixed linear.
+    if (!is.null(fixed_shapes) && any(unlist(lapply(fixed_shapes, function(x) vapply(names(x), function(p) {
+      s <- x[[p]]; s <- if (inherits(s, "cssem_effect")) s$shape else s
+      !.is_interaction(p) && !identical(as.character(s), "linear")
+    }, logical(1))))))
+      stop("Survey weights support linear paths and interactions only.", call. = FALSE)
+    fixed_shapes <- lapply(structure$effects, function(x)
+      stats::setNames(ifelse(vapply(names(x), .is_interaction, logical(1)), "product", "linear"), names(x)))
   }
   response_families <- structure$response_families
   if (is.null(response_families)) {
@@ -1381,8 +1382,12 @@ associate <- function(fit, structure, folds = NULL, spline_df = c(3L, 4L), smoot
   if (length(categorical_outcomes)) {
     if (!is.null(constraints) && isTRUE(constraints$active))
       stop("Constraints are not supported for categorical structural outcomes; use a Gaussian response or omit constraints.", call. = FALSE)
-    if (respondent_weighting != "none" || eiv_bootstrap > 0L || !is.null(reliability))
-      stop("categorical structural outcomes do not support reliability/EIV correction or information weighting.", call. = FALSE)
+    if (respondent_weighting != "none")
+      stop("categorical structural outcomes do not support information weighting.", call. = FALSE)
+    # The correction and its bootstrap apply to the continuous equations of a
+    # mixed model; with no such equation they have nothing to act on.
+    if ((eiv_bootstrap > 0L || !is.null(reliability)) && length(categorical_outcomes) == length(structure$effects))
+      stop("categorical structural outcomes do not support reliability/EIV correction, and this structure has no continuous outcome.", call. = FALSE)
     for (outcome in categorical_outcomes) {
       declared_shapes <- if (is.null(fixed_shapes)) structure$effects[[outcome]] else fixed_shapes[[outcome]]
       if (!.categorical_shapes_ok(declared_shapes))

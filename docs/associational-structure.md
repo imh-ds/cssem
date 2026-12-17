@@ -38,7 +38,8 @@ interactions, and shape markers cannot wrap an interaction. Gaussian outcomes
 are the default. Explicit binomial and ordinal outcomes are available, with
 linear main effects (declared with `linear()`) and `A:B` interactions;
 categorical outcomes do not support EIV correction, information weighting, or
-constrained paths. An interaction on a categorical outcome is on the log-odds
+constrained paths. In a model that also has continuous outcomes,
+`eiv_bootstrap` and `reliability` apply to the continuous equations. An interaction on a categorical outcome is on the log-odds
 scale and is not corrected for measurement error; see
 [the simulation check](validation-categorical-interactions.md).
 `marginal_contrast()` and `plot_data(type = "curve", at = ...)` read it on the

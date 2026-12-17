@@ -85,7 +85,7 @@ covariance they carry. Intervals resample whole clusters. This is not
 multilevel SEM: there are no random slopes or cluster-level predictors.
 
 `fit_states(design = list(weights = ))` weights the measurement model, score
-standardization, reliability and linear paths. Binary and ordinal outcomes use
+standardization, reliability, linear paths and interactions. Binary and ordinal outcomes use
 weighted likelihood with robust (sandwich) errors. Intervals and p-values
 do not account for the sampling design, and strata, finite-population
 corrections and replicate weights are rejected.

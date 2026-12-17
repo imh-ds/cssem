@@ -152,8 +152,12 @@
 
 # Mark scores with the cluster of each row so the bootstrap in the mediation and
 # moderation functions resamples whole clusters (NULL clusters: plain rows).
-.tag_clusters <- function(scores, association, rows = NULL) {
-  .refuse_design_weights(association, "Indirect and moderated effect estimation")
+# With `weighted = TRUE` the caller carries survey weights: they travel with the
+# scores, so refits, corrections and resamples use each row's own weight.
+.tag_clusters <- function(scores, association, rows = NULL, weighted = FALSE) {
+  if (!weighted) .refuse_design_weights(association, "Indirect and moderated effect estimation")
+  if (weighted && !is.null(association$design_weights))
+    attr(scores, "weights") <- if (is.null(rows)) association$design_weights else association$design_weights[rows]
   if (identical(association$effect_level, "between"))
     stop("Indirect and moderated effects are not supported for effect_level = \"between\" associations; use \"within\" or \"total\".", call. = FALSE)
   groups <- association$cluster_rows
@@ -168,11 +172,14 @@
 .resample_scores <- function(scores) {
   groups <- attr(scores, "cluster")
   n <- nrow(scores)
-  if (is.null(groups)) return(scores[sample.int(n, n, replace = TRUE), , drop = FALSE])
-  units <- split(seq_len(n), as.character(groups))
-  idx <- unlist(units[sample.int(length(units), length(units), replace = TRUE)], use.names = FALSE)
+  idx <- if (is.null(groups)) sample.int(n, n, replace = TRUE) else {
+    units <- split(seq_len(n), as.character(groups))
+    unlist(units[sample.int(length(units), length(units), replace = TRUE)], use.names = FALSE)
+  }
   out <- scores[idx, , drop = FALSE]
   attr(out, "cluster") <- NULL
+  weights <- attr(scores, "weights")
+  if (!is.null(weights)) attr(out, "weights") <- weights[idx]
   out
 }
 

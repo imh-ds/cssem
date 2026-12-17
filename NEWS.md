@@ -1,5 +1,14 @@
 # cssem (development)
 
+## Survey weights: interactions, and mixed-model p-values (2026-12-16)
+
+* Weighted fits now accept interactions, including the measurement-error
+  correction for continuous outcomes, and `conditional_slopes()` uses the
+  weights. Moderator levels then refer to the weighted mean and spread.
+* A model with both continuous and binary or ordinal outcomes now accepts
+  `eiv_bootstrap` and `reliability`, so its continuous paths get corrected
+  estimates and p-values. Both were refused before.
+
 ## Survey weights: binary and ordinal outcomes (2026-12-16)
 
 * Weighted fits now support binary and ordinal structural outcomes with linear

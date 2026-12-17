@@ -50,7 +50,7 @@
 #'   structural paths, including binary and ordinal outcomes, which get robust
 #'   (sandwich) standard errors. Intervals and p-values do not account for strata
 #'   or other features of the sampling design. Weights are refused with
-#'   higher-order or gated constructs, interactions, nonlinear paths, constraints,
+#'   higher-order or gated constructs, nonlinear paths, constraints,
 #'   within/between effects, mediation, moderation, causal functions and
 #'   `bootstrap_model()`. Strata, finite-population corrections, replicate
 #'   weights and design-based standard errors are unsupported and fail
