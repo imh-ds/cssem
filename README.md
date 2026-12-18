@@ -169,9 +169,10 @@ The coefficients are not corrected for measurement error, and some functions
     associational edges and assumption statuses. Neither a passing graph audit
     nor an `assumed` status verifies the substantive assumptions of a study.
 - **Experimental:** within/between-cluster effects
-  (`associate(effect_level = "within")` or `"between"`), survey-weighted point
-  estimates (`fit_states(design = list(weights = ))`; intervals ignore the
-  sampling design), latent-state uncertainty draws, and information-based
+  (`associate(effect_level = "within")` or `"between"`), survey-weighted fits
+  (`fit_states(design = list(weights = "w"))`: linear, binary and ordinal
+  paths and the effect functions; intervals ignore strata and clusters, and
+  were checked by simulation for respondent weights only), latent-state uncertainty draws, and information-based
   respondent weighting.
 
 `retain_data = FALSE` omits the training data frames and row-aligned cluster

@@ -331,9 +331,16 @@ Between-cluster estimates are noisy when clusters are few or small and the
 intraclass correlation is low.
 
 Survey weights are given as `fit_states(design = list(weights = "w"))`. They
-affect point estimates only: intervals and p-values do not account for strata
-or the sampling design, and the printout says so. Only linear paths are
-supported.
+weight the point estimates. Intervals and p-values do not account for strata
+or the sampling design, and the printout says so. Linear paths, interactions,
+conditional slopes, mediation, causal effects and group comparisons are
+supported; binary and ordinal outcomes get robust (sandwich) standard errors.
+
+A simulation with respondent weights only (design effect up to about 1.5, 500
+and 1,500 respondents) found intervals and tests at or near their stated
+levels. The weakest case was `causal_effect()` with `adjusted_dml` at 500
+respondents and very unequal weights. Larger design effects, binary outcomes,
+strata and clusters were not simulated.
 
 ## Optional causal estimand
 

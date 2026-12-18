@@ -68,6 +68,14 @@ Functions beginning \code{cssem_} are older names kept as deprecated aliases;
 see \code{docs/migration.md} in the package repository for the mapping.
 }
 
+\section{Survey weights}{
+
+Respondent weights are given as \code{fit_states(design = list(weights = "w"))}
+and carry through \code{\link[=associate]{associate()}} and the effect functions, for linear,
+binary and ordinal paths. Intervals and p-values ignore strata and clusters
+of the sampling design; see \code{\link[=fit_states]{fit_states()}} for what was checked.
+}
+
 \section{What the package does not claim}{
 
 Passing a check or an \code{assumed} causal status does not verify the
