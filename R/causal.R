@@ -46,6 +46,21 @@
   sqrt(.weighted_mean(x^2, weights))
 }
 
+# Splits for the flexible estimands. They are drawn afresh, five of them, rather
+# than reusing the measurement folds: with the usual three, each nuisance fit sees
+# two thirds of the rows and the estimate varies more than its standard error
+# says. Rows of one group (a cluster, or copies of one resampled row) stay
+# together.
+.dml_folds <- function(n, seed, groups = NULL, k = 5L) {
+  if (length(groups) != n) groups <- NULL
+  units <- if (is.null(groups)) seq_len(n) else unique(as.character(groups))
+  k <- min(k, length(units))
+  if (k < 2L) stop("Flexible estimands need at least two rows or clusters to split.", call. = FALSE)
+  set.seed(seed)
+  fold <- sample(rep_len(seq_len(k), length(units)))
+  if (is.null(groups)) fold else fold[match(as.character(groups), units)]
+}
+
 # Cross-fitted partially-linear DML: flexible spline nuisances remove nonlinear
 # confounding (which a linear adjustment cannot), and the orthogonal score yields
 # an analytic interval. Estimated on the denoised construct states; not
@@ -215,7 +230,8 @@
 #'   assume a constant slope, so it is the right summary when the treatment effect
 #'   is nonlinear in the treatment. Both flexible estimands are computed on the
 #'   denoised construct states; `"adjusted_ame"` is then disattenuated when
-#'   `disattenuate = TRUE` (see that argument). The average
+#'   `disattenuate = TRUE` (see that argument). Both cross-fit on five splits of
+#'   their own, drawn from `seed`, keeping each cluster in one split. The average
 #'   derivative's influence-function correction assumes the treatment is
 #'   Gaussian with constant variance given the adjustment set, an outcome model
 #'   additive in treatment and confounder splines, and a treatment density that
@@ -238,7 +254,8 @@
 #'   sensitivity curve (`"adjusted_linear"` only).
 #' @param spline_df Spline degrees of freedom per confounder (and per treatment,
 #'   for `"adjusted_ame"`) for the flexible-estimand nuisances.
-#' @param seed Bootstrap seed.
+#' @param seed Seed for the bootstrap and for the splits of the flexible
+#'   estimands.
 #' @param design Optional [causal_design()] for graph and assumption auditing.
 #'   When supplied, a causal label additionally requires an admissible backdoor
 #'   design and all required assumptions to be explicitly declared assumed.
@@ -333,11 +350,9 @@ causal_effect <- function(association, treatment, outcome, adjust = character(0)
     outcome_rmse = .causal_rmse(stats::residuals(outcome_nuisance), weights), evaluated_n = nrow(scores))
 
   if (flexible) {
-    folds <- association$folds
-    if (length(folds) == length(causal_rows)) folds <- folds[causal_rows]
-    if (is.null(folds) || length(folds) != nrow(scores)) {
-      set.seed(seed); folds <- sample(rep_len(1:5, nrow(scores)))
-    }
+    groups <- association$fit$resample_source_ids
+    if (length(groups) != length(causal_rows)) groups <- association$cluster_rows
+    folds <- .dml_folds(nrow(scores), seed, groups[causal_rows])
     fit_flexible <- if (estimand == "adjusted_ame") .dml_average_derivative(scores, outcome, treatment, adjust, folds, spline_df)
       else .dml_partial_linear(scores, outcome, treatment, adjust, folds, spline_df)
     unadjusted <- unname(stats::coef(.weighted_lm(stats::reformulate(treatment, outcome), scores))[treatment])

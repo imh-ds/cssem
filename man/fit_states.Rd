@@ -73,7 +73,10 @@ one value per row, strictly positive; rescaled to mean one) gives survey
 weighted point estimates of the measurement model, scores and linear
 structural paths, including binary and ordinal outcomes, which get robust
 (sandwich) standard errors. Intervals and p-values do not account for strata
-or other features of the sampling design. Weights are refused with
+or other features of the sampling design. With respondent weights alone,
+a simulation found intervals near their stated level for design effects up
+to about 1.5; \code{adjusted_dml} was weakest, at 500 cases with very unequal
+weights (about 93.5 percent for a 95 percent interval). Weights are refused with
 higher-order or gated constructs, nonlinear paths, constraints,
 within/between effects, \code{unique_effects()} and
 \code{bootstrap_model()}. The mediation, moderation, causal and

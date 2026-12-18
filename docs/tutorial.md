@@ -499,6 +499,14 @@ or the sampling design, and the printout says so. Linear paths, interactions,
 conditional slopes, mediation, causal effects and group comparisons are supported; binary and ordinal outcomes get
 robust (sandwich) standard errors.
 
+A [simulation](superpowers/specs/2026-12-16-survey-weight-coverage.md) with
+respondent weights only (design effect up to about 1.5, 500 and 1,500
+respondents) found intervals and tests at or near their stated levels. The
+weakest case was `causal_effect()` with `adjusted_dml` at 500 respondents and
+very unequal weights: 95% intervals covered 91% as first run, and about 93.5%
+on 400 datasets after `adjusted_dml` was given five splits of its own. Larger
+design effects, binary outcomes, strata and clusters were not simulated.
+
 ## Optional causal estimand
 
 This call demonstrates the package's declared adjusted-linear estimand. Its

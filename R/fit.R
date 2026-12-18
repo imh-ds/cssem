@@ -49,7 +49,10 @@
 #'   weighted point estimates of the measurement model, scores and linear
 #'   structural paths, including binary and ordinal outcomes, which get robust
 #'   (sandwich) standard errors. Intervals and p-values do not account for strata
-#'   or other features of the sampling design. Weights are refused with
+#'   or other features of the sampling design. With respondent weights alone,
+#'   a simulation found intervals near their stated level for design effects up
+#'   to about 1.5; `adjusted_dml` was weakest, at 500 cases with very unequal
+#'   weights (about 93.5 percent for a 95 percent interval). Weights are refused with
 #'   higher-order or gated constructs, nonlinear paths, constraints,
 #'   within/between effects, `unique_effects()` and `bootstrap_model()`. The
 #'   mediation, moderation, causal and group-comparison functions use the
