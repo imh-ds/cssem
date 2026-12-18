@@ -200,3 +200,15 @@ test_that("marginal contrast bootstrap intervals cover binary and ordinal effect
   }
   expect_true(all(colMeans(covered) >= .70))
 })
+
+test_that("a standardized categorical outcome says how to declare it", {
+  x <- rnorm(40)
+  fit <- structure(list(locked_scores = data.frame(X = x, Y = rep(c(-1.1, .9), 20)),
+    folds = rep(1:2, 20)), class = "fit_states")
+  for (family in list(binary_outcome(), ordinal_outcome())) {
+    specification <- specify_structure(Y ~ linear(X), families = list(Y = family),
+      order = c("X", "Y"))
+    expect_error(associate(fit, specification, shadow_scope = "temporal"),
+      "manifest(\"<column>\", standardize = FALSE)", fixed = TRUE)
+  }
+})

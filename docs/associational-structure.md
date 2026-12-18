@@ -35,7 +35,7 @@ shape search; they are not confirmatory tests of causal effects.
 An interaction must be written explicitly with formula A:B syntax. The
 selector does not discover undeclared interactions, feedback loops, or latent
 interactions, and shape markers cannot wrap an interaction. Gaussian outcomes
-are the default. Explicit binomial and ordinal outcomes are available, with
+are the default. Explicit binomial (logistic) and ordinal (proportional-odds) logit outcomes are available, with
 linear main effects (declared with `linear()`) and `A:B` interactions;
 categorical outcomes do not support EIV correction, information weighting, or
 constrained paths. In a model that also has continuous outcomes,
@@ -55,7 +55,13 @@ For eligible Gaussian linear, monotone, and product terms, associate() can
 report a reliability-based errors-in-variables correction. It corrects
 predictor measurement error with a stabilized covariance adjustment; the
 reliability floor or covariance shrinkage may affect the result, so correction
-is not an accuracy guarantee. Smooth terms are not corrected. Optional
+is not an accuracy guarantee. For a product term `A:B` the correction uses the
+error covariance between the product, its constituents and other products that
+share one, assuming errors unrelated to the true states and to each other.
+Corrected interactions therefore do not depend on how a construct is coded (for
+example a 0/1 or a standardized moderator), provided both main effects are in
+the model; the main-effect coefficients are still slopes at the other
+construct's zero. Smooth terms are not corrected. Optional
 corrected-effect bootstrap intervals condition on the selected shapes.
 respondent_weighting = "information" remains experimental and is off by
 default.

@@ -477,3 +477,68 @@ test_that("structural reports expose interaction errors-in-variables corrections
   expect_equal(interaction$corrected_estimate, unname(direct$corrected[["X:W"]]))
   expect_equal(interaction$predictor_reliability, .8 * .8)
 })
+
+test_that("corrected interactions do not depend on how a moderator is coded", {
+  # Regression: the error covariance of a product column with its constituents
+  # was ignored, so a 0/1 moderator moved the corrected DS:G by many times its
+  # size relative to a standardized one.
+  set.seed(1)
+  n <- 1500
+  G <- stats::rbinom(n, 1, .3)
+  state <- .5 * G + stats::rnorm(n) * ifelse(G == 1, 1.25, 1)
+  V <- .4 * state + stats::rnorm(n)
+  Y <- .4 * state + .3 * V + .1 * G + .15 * state * G + stats::rnorm(n)
+  DS <- as.numeric(scale(state + stats::rnorm(n, sd = .75 * stats::sd(state))))
+  base <- data.frame(DS = DS, V = as.numeric(scale(V)), G = G, Y = as.numeric(scale(Y)))
+  predictors <- c("DS", "V", "G", "DS:G", "V:G")
+  reliability <- c(DS = .64, V = .8, G = 1, Y = 1)
+  report <- function(scores) cssem:::.corrected_effects(scores, "Y",
+    stats::setNames(c("linear", "linear", "linear", "product", "product"), predictors),
+    reliability, replicates = 60L, seed = 4L)
+  binary <- report(base)
+  recoded <- base; recoded$G <- as.numeric(scale(base$G))
+  standardized <- report(recoded)
+  unit <- 1 / stats::sd(base$G)
+  products <- 4:5
+  columns <- c("corrected_estimate", "corrected_se", "corrected_ci_low", "corrected_ci_high")
+  expect_equal(as.matrix(standardized[products, columns]) * unit,
+    as.matrix(binary[products, columns]), tolerance = 1e-8)
+  expect_equal(standardized$corrected_p[products], binary$corrected_p[products], tolerance = 1e-4)
+  expect_true(all(binary$eiv_stable))
+  # With a perfectly measured binary moderator, the answer is the difference
+  # between separately corrected fits in the two groups.
+  by_group <- sapply(0:1, function(g) {
+    part <- base[base$G == g, ]
+    cxx <- stats::cov.wt(as.matrix(part[c("DS", "V", "Y")]), method = "ML")$cov
+    error <- diag(c(.36, .2) * c(mean((base$DS - mean(base$DS))^2), mean((base$V - mean(base$V))^2)))
+    solve(cxx[1:2, 1:2] - error, cxx[1:2, 3])
+  })
+  expect_equal(binary$corrected_estimate[c(1L, 4L, 5L)],
+    unname(c(by_group[1L, 1L], by_group[1L, 2L] - by_group[1L, 1L], by_group[2L, 2L] - by_group[2L, 1L])),
+    tolerance = 1e-8)
+})
+
+test_that("products of error-laden constructs are corrected with their full error covariance", {
+  set.seed(2)
+  n <- 40000
+  truth <- matrix(stats::rnorm(3 * n), n) %*% chol(matrix(c(1, .5, .3, .5, 1, .2, .3, .2, 1), 3))
+  X <- truth[, 1L]; W <- truth[, 2L] + .7; Z <- truth[, 3L] - .4
+  Y <- .4 * X + .3 * W + .2 * Z + .25 * X * W - .2 * Z * W + stats::rnorm(n)
+  noisy <- function(x) x + stats::rnorm(n, sd = .5 * stats::sd(x))
+  scores <- data.frame(X = noisy(X), W = noisy(W), Z = noisy(Z), Y = Y)
+  reliability <- c(X = .8, W = .8, Z = .8, Y = 1)
+  predictors <- c("X", "W", "Z", "X:W", "Z:W")
+  fit <- cssem:::.eiv_coefficients(scores, "Y", predictors, reliability)
+  expect_equal(unname(fit$corrected), c(.4, .3, .2, .25, -.2), tolerance = .02)
+  # Shifting and rescaling a construct leaves the product slopes unchanged once
+  # its units are accounted for, also when the correction is being limited.
+  moved <- scores; moved$W <- 3 + 2 * scores$W
+  for (rho in c(.8, .2)) {
+    low <- c(X = rho, W = rho, Z = rho, Y = 1)
+    before <- cssem:::.eiv_coefficients(scores, "Y", predictors, low)
+    after <- cssem:::.eiv_coefficients(moved, "Y", predictors, low)
+    expect_equal(unname(after$corrected[c("X:W", "Z:W")]) * 2,
+      unname(before$corrected[c("X:W", "Z:W")]), tolerance = 1e-6)
+    expect_equal(after$diagnostics$correction_shrink, before$diagnostics$correction_shrink)
+  }
+})
