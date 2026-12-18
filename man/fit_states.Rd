@@ -18,7 +18,9 @@ fit_states(
   split = NULL,
   cluster = NULL,
   design = NULL,
-  retain_data = TRUE
+  retain_data = TRUE,
+  workers = NULL,
+  progress = FALSE
 )
 }
 \arguments{
@@ -87,6 +89,17 @@ explicitly.}
 \item{retain_data}{Whether to retain the original training frames and raw
 row-aligned cluster labels in the fitted object. Set to \code{FALSE} to keep
 locked scores and score-only workflows while omitting those raw inputs.}
+
+\item{workers}{Number of worker processes for the measurement fits. The
+default \code{NULL} uses \code{getOption("cssem.workers", 1L)}, which is one process.
+Every construct is fitted once per fold and once on the full sample, and
+these fits are independent, so \code{workers} only changes the time taken: the
+scores, reliabilities and diagnostics are identical for any value. Workers
+are separate R processes (they work on Windows) that load the installed
+cssem package and receive only the columns of the construct they fit.
+Higher-order blocks are still fitted one after another.}
+
+\item{progress}{If \code{TRUE}, print a message as measurement fits finish.}
 }
 \value{
 An object of class \code{fit_states} containing locked scores, full-data

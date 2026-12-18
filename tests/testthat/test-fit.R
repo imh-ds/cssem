@@ -385,3 +385,32 @@ test_that("seeded entry points restore the caller's random stream", {
   invisible(simulate_states(n = 20, seed = 2))
   expect_false(exists(".Random.seed", envir = globalenv(), inherits = FALSE))
 })
+
+test_that("fit_states gives identical results for any number of workers", {
+  skip_if_not_installed("parallel")
+  d <- simulate_states(n = 120, seed = 11)
+  m <- cssem_model(list(
+    A = list(indicators = paste0("a", 1:4), scales = "ordinal"),
+    B = list(indicators = paste0("b", 1:4), scales = "ordinal")), folds = 3)
+  one <- fit_states(m, d, seed = 5, iterations = 3, diagnostics = FALSE, workers = 1L)
+  # Same jobs, run in this process: also covers option handling and progress.
+  op <- options(cssem.workers = 1L); on.exit(options(op), add = TRUE)
+  expect_message(fit_states(m, d, seed = 5, iterations = 3, diagnostics = FALSE, progress = TRUE),
+    "Measurement fits")
+  expect_error(fit_states(m, d, workers = 0L), "workers")
+  expect_error(fit_states(m, d, progress = NA), "progress")
+  skip_unless_installed_cssem_matches()
+  two <- fit_states(m, d, seed = 5, iterations = 3, diagnostics = FALSE, workers = 2L)
+  expect_identical(one$locked_scores, two$locked_scores)
+  expect_identical(one$reliability, two$reliability)
+  expect_identical(one$stability, two$stability)
+  expect_identical(one$item_metrics, two$item_metrics)
+  expect_identical(one$measurement_engine, two$measurement_engine)
+  expect_identical(one$score_posterior_sd, two$score_posterior_sd)
+})
+
+test_that("worker errors come back with their own message", {
+  skip_unless_installed_cssem_matches()
+  boom <- function(job) stop("job ", job$id, " failed")
+  expect_error(.run_jobs(list(list(id = 1), list(id = 2)), boom, workers = 2L), "job . failed")
+})
