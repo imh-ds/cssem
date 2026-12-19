@@ -414,3 +414,16 @@ test_that("worker errors come back with their own message", {
   boom <- function(job) stop("job ", job$id, " failed")
   expect_error(.run_jobs(list(list(id = 1), list(id = 2)), boom, workers = 2L), "job . failed")
 })
+
+test_that("item diagnostics are identical for any number of workers", {
+  d <- simulate_states(n = 120, seed = 12)
+  m <- cssem_model(list(
+    A = list(indicators = paste0("a", 1:4), scales = "ordinal"),
+    B = list(indicators = paste0("b", 1:4), scales = "ordinal")), folds = 3)
+  one <- fit_states(m, d, seed = 5, iterations = 3, workers = 1L)
+  expect_gt(nrow(one$residual_dependence), 0L)
+  skip_unless_installed_cssem_matches()
+  two <- fit_states(m, d, seed = 5, iterations = 3, workers = 2L)
+  expect_identical(one$residual_dependence, two$residual_dependence)
+  expect_identical(one$warnings, two$warnings)
+})

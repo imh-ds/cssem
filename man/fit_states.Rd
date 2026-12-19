@@ -97,6 +97,7 @@ these fits are independent, so \code{workers} only changes the time taken: the
 scores, reliabilities and diagnostics are identical for any value. Workers
 are separate R processes (they work on Windows) that load the installed
 cssem package and receive only the columns of the construct they fit.
+The item diagnostics (\code{diagnostics = TRUE}) use the workers too.
 Higher-order blocks are still fitted one after another.}
 
 \item{progress}{If \code{TRUE}, print a message as measurement fits finish.}

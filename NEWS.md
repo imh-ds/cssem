@@ -1,5 +1,12 @@
 # cssem (development)
 
+## `fit_states()` item diagnostics use `workers`
+
+* The leave-one-item-out refits behind `fit$residual_dependence`
+  (`diagnostics = TRUE`) now run on the `workers` processes as well. On a model
+  with 17 constructs they had taken about 70 percent of a 16-worker fit. Results
+  are unchanged.
+
 ## `fit_states()` can use several processes
 
 * New `workers` argument (default one process; or set `options(cssem.workers = )`)
