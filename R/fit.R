@@ -62,6 +62,15 @@
 #' @param retain_data Whether to retain the original training frames and raw
 #'   row-aligned cluster labels in the fitted object. Set to `FALSE` to keep
 #'   locked scores and score-only workflows while omitting those raw inputs.
+#' @param workers Number of worker processes for the measurement fits. The
+#'   default `NULL` uses `getOption("cssem.workers", 1L)`, which is one process.
+#'   Every construct is fitted once per fold and once on the full sample, and
+#'   these fits are independent, so `workers` only changes the time taken: the
+#'   scores, reliabilities and diagnostics are identical for any value. Workers
+#'   are separate R processes (they work on Windows) that load the installed
+#'   cssem package and receive only the columns of the construct they fit.
+#'   Higher-order blocks are still fitted one after another.
+#' @param progress If `TRUE`, print a message as measurement fits finish.
 #' @section Missing data:
 #' Under `missing_policy = "partial"`, a respondent missing some items of a
 #' multi-item construct is scored from the observed items' likelihood terms;
@@ -94,9 +103,13 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
                       tolerance = 1e-3, quadrature = seq(-4, 4, length.out = 31L),
                       diagnostics = TRUE, preset = c("default", "exploratory"),
                       missing_policy = c("partial", "listwise", "error"), split = NULL,
-                      cluster = NULL, design = NULL, retain_data = TRUE) {
+                      cluster = NULL, design = NULL, retain_data = TRUE,
+                      workers = NULL, progress = FALSE) {
   fit_call <- match.call()
   .preserve_seed()
+  workers <- .resolve_workers(workers)
+  if (!is.logical(progress) || length(progress) != 1L || is.na(progress))
+    stop("progress must be TRUE or FALSE.", call. = FALSE)
   if (!inherits(model, "cssem_model")) stop("model must be a cssem_model.", call. = FALSE)
   if (!is.data.frame(data)) stop("data must be a data frame.", call. = FALSE)
   preset <- match.arg(preset)
@@ -214,36 +227,39 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   # Converged fold encoders per construct; NA for manifest constructs, which fit
   # nothing iteratively.
   fold_converged <- stats::setNames(rep(NA_integer_, length(construct_names)), construct_names)
+  # One job per construct and training fold, plus one full-sample fit per
+  # construct. They are independent and draw no random numbers, so `workers`
+  # cannot change a result; the pieces are assembled here in a fixed order.
+  jobs <- list()
   for (nm in names(model$constructs)) {
     if (nm %in% block_members) next
-    spec <- model$constructs[[nm]]; fold_scores <- matrix(NA_real_, n, model$folds)
+    spec <- model$constructs[[nm]]
     if (!isTRUE(spec$manifest)) fold_converged[[nm]] <- 0L
-    category_levels <- Map(function(x, scale, key) .prepare_item(x, scale, key)$levels,
-      data[spec$indicators], spec$scales, spec$keys)
-    for (k in seq_len(model$folds)) {
-      train <- data[fold != k, spec$indicators, drop = FALSE]; test <- data[fold == k, spec$indicators, drop = FALSE]
-      enc <- .fit_encoder(train, spec, iterations, category_levels, tolerance, quadrature,
-        weights = if (is.null(weights)) NULL else weights[fold != k])
-      if (isTRUE(enc$converged)) fold_converged[[nm]] <- fold_converged[[nm]] + 1L
-      posterior <- .encoder_posterior(enc, test)
-      if (!is.null(posterior)) {
-        init_posterior_store(enc$nodes)
-        moments <- .posterior_moments(posterior, enc$nodes)
-        locked[fold == k, nm] <- moments$mean
-        oof_variance[fold == k, nm] <- moments$variance
-        oof_posterior[[nm]][fold == k, ] <- posterior
-      } else {
-        locked[fold == k, nm] <- .predict_encoder(enc, test)
-      }
-      fold_scores[fold == k, k] <- locked[fold == k, nm]
-      im <- .item_metrics(enc, test)
-      if (nrow(im)) metric_list[[paste(nm, k)]] <- cbind(construct = nm, fold = k, im)
+    x <- data[spec$indicators]
+    for (k in c(seq_len(model$folds), 0L))
+      jobs[[length(jobs) + 1L]] <- list(construct = nm, k = k, spec = spec, x = x, fold = fold,
+        weights = weights, cost = length(spec$indicators) * (if (k == 0L) 1.25 else 1),
+        label = if (k == 0L) paste(nm, "full sample") else sprintf("%s fold %d", nm, k))
+  }
+  done <- .run_jobs(jobs, .measurement_job, iterations = iterations, tolerance = tolerance,
+    quadrature = quadrature, workers = workers, progress = progress, what = "Measurement fits")
+  for (res in done) {
+    nm <- res$construct; spec <- model$constructs[[nm]]
+    if (res$k == 0L) {
+      full[[nm]] <- res$encoder
+      asked <- if (is.null(eligibility[[nm]])) rep(TRUE, n) else eligibility[[nm]] %in% TRUE
+      stability[nm] <- abs(stats::cor(locked[asked, nm], res$full_score[asked], use = "complete.obs"))
+      next
     }
-    full[[nm]] <- .fit_encoder(data[, spec$indicators, drop = FALSE], spec, iterations,
-      tolerance = tolerance, nodes = quadrature, weights = weights)
-    full_score <- .predict_encoder(full[[nm]], data[, spec$indicators, drop = FALSE])
-    asked <- if (is.null(eligibility[[nm]])) rep(TRUE, n) else eligibility[[nm]] %in% TRUE
-    stability[nm] <- abs(stats::cor(locked[asked, nm], full_score[asked], use = "complete.obs"))
+    k <- res$k
+    if (isTRUE(res$converged)) fold_converged[[nm]] <- fold_converged[[nm]] + 1L
+    locked[fold == k, nm] <- res$score
+    if (!is.null(res$posterior)) {
+      init_posterior_store(res$nodes)
+      oof_variance[fold == k, nm] <- res$variance
+      oof_posterior[[nm]][fold == k, ] <- res$posterior
+    }
+    if (nrow(res$item_metrics)) metric_list[[paste(nm, k)]] <- cbind(construct = nm, fold = k, res$item_metrics)
   }
   # Higher-order blocks: one joint encoder per training fold scores the held-out
   # fold for every component and the higher-order state (spec D2: component

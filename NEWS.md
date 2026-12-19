@@ -1,5 +1,13 @@
 # cssem (development)
 
+## `fit_states()` can use several processes
+
+* New `workers` argument (default one process; or set `options(cssem.workers = )`)
+  fits the construct-by-fold measurement models in parallel, and `progress = TRUE`
+  reports each finished fit. Results do not depend on `workers`. Before this, a
+  model with many constructs fitted them one after another on a single core.
+  `associate()` and the bootstraps are not yet parallel.
+
 ## Fixed: corrected interaction effects depended on how a construct was coded
 
 * The errors-in-variables correction treated the measurement error of a product
