@@ -69,6 +69,7 @@
 #'   scores, reliabilities and diagnostics are identical for any value. Workers
 #'   are separate R processes (they work on Windows) that load the installed
 #'   cssem package and receive only the columns of the construct they fit.
+#'   The item diagnostics (`diagnostics = TRUE`) use the workers too.
 #'   Higher-order blocks are still fitted one after another.
 #' @param progress If `TRUE`, print a message as measurement fits finish.
 #' @section Missing data:
@@ -404,7 +405,7 @@ fit_states <- function(model, data, seed = 1L, draws = 0L, iterations = 15L,
   colnames(locked) <- construct_names
   redundancy <- stats::cor(locked, use = "pairwise.complete.obs")
   residual_dependence <- if (isTRUE(diagnostics)) .residual_dependence(model, data, iterations,
-      tolerance = tolerance, nodes = quadrature) else
+      tolerance = tolerance, nodes = quadrature, workers = workers, progress = progress) else
     data.frame(construct=character(), item_a=character(), item_b=character(), residual_correlation=numeric())
   warnings <- if (isTRUE(diagnostics)) .diagnose(model, data, locked, redundancy) else
     data.frame(type=character(), target=character(), detail=character())
@@ -569,39 +570,48 @@ respondent_information <- function(fit) {
   out
 }
 
-.loo_item_residuals <- function(data, spec, iterations, tolerance = 1e-3,
-                                nodes = seq(-4, 4, length.out = 31L)) {
-  # Each residual is based on a score that excludes its own item.  This avoids
-  # the circular, spuriously correlated residuals produced by a score using all
-  # items, and respects the ordinal response model.
-  if (length(spec$indicators) < 3L) return(NULL)
-  residuals <- vector("list", length(spec$indicators)); names(residuals) <- spec$indicators
-  for (j in seq_along(spec$indicators)) {
-    keep <- setdiff(seq_along(spec$indicators), j)
-    reduced <- list(indicators = spec$indicators[keep], scales = spec$scales[keep], keys = spec$keys[keep])
-    reduced_encoder <- .fit_encoder(data[, reduced$indicators, drop = FALSE], reduced, iterations,
-      tolerance = tolerance, nodes = nodes)
-    z <- .predict_encoder(reduced_encoder, data[, reduced$indicators, drop = FALSE])
-    y <- .prepare_item(data[[spec$indicators[j]]], spec$scales[j], spec$keys[j])$y
-    if (spec$scales[j] == "ordinal") {
-      item_encoder <- .fit_ordinal(z, y)
-      expected <- .ordinal_expected(item_encoder, z)
-      residuals[[j]] <- (y - expected) / sqrt(stats::var(y - expected, na.rm = TRUE) + 1e-8)
-    } else {
-      item_encoder <- .fit_continuous(z, y)
-      residuals[[j]] <- (y - item_encoder$intercept - item_encoder$slope * z) / item_encoder$sigma
-    }
+# Residuals of one item from a score that leaves that item out. One job per
+# item, so the refits of a construct can run on different processes.
+.loo_residual_job <- function(job, iterations, tolerance, nodes) {
+  spec <- job$spec; x <- job$x; j <- job$j
+  keep <- setdiff(seq_along(spec$indicators), j)
+  reduced <- list(indicators = spec$indicators[keep], scales = spec$scales[keep], keys = spec$keys[keep])
+  reduced_encoder <- .fit_encoder(x[, reduced$indicators, drop = FALSE], reduced, iterations,
+    tolerance = tolerance, nodes = nodes)
+  z <- .predict_encoder(reduced_encoder, x[, reduced$indicators, drop = FALSE])
+  y <- .prepare_item(x[[spec$indicators[j]]], spec$scales[j], spec$keys[j])$y
+  if (spec$scales[j] == "ordinal") {
+    item_encoder <- .fit_ordinal(z, y)
+    expected <- .ordinal_expected(item_encoder, z)
+    (y - expected) / sqrt(stats::var(y - expected, na.rm = TRUE) + 1e-8)
+  } else {
+    item_encoder <- .fit_continuous(z, y)
+    (y - item_encoder$intercept - item_encoder$slope * z) / item_encoder$sigma
   }
-  as.data.frame(residuals)
 }
 
 .residual_dependence <- function(model, data, iterations, tolerance = 1e-3,
-                                 nodes = seq(-4, 4, length.out = 31L)) {
-  rows <- list(); n <- 0L
+                                 nodes = seq(-4, 4, length.out = 31L), workers = 1L, progress = FALSE) {
+  # Each residual is based on a score that excludes its own item.  This avoids
+  # the circular, spuriously correlated residuals produced by a score using all
+  # items, and respects the ordinal response model. Constructs with fewer than
+  # three items are skipped.
+  jobs <- list()
   for (nm in names(model$constructs)) {
     spec <- model$constructs[[nm]]
-    values <- .loo_item_residuals(data, spec, iterations, tolerance = tolerance, nodes = nodes)
-    if (is.null(values) || ncol(values) < 2L) next
+    if (length(spec$indicators) < 3L) next
+    x <- data[spec$indicators]
+    for (j in seq_along(spec$indicators))
+      jobs[[length(jobs) + 1L]] <- list(construct = nm, j = j, spec = spec, x = x,
+        cost = length(spec$indicators), label = sprintf("%s without %s", nm, spec$indicators[[j]]))
+  }
+  done <- .run_jobs(jobs, .loo_residual_job, iterations = iterations, tolerance = tolerance,
+    nodes = nodes, workers = workers, progress = progress, what = "Item diagnostics")
+  rows <- list(); n <- 0L
+  for (nm in unique(vapply(jobs, `[[`, character(1), "construct"))) {
+    own <- which(vapply(jobs, function(job) identical(job$construct, nm), logical(1)))
+    values <- stats::setNames(done[own], model$constructs[[nm]]$indicators)
+    values <- as.data.frame(values)
     rc <- stats::cor(values, use = "pairwise.complete.obs")
     for (i in seq_len(ncol(rc) - 1L)) for (j in (i + 1L):ncol(rc)) {
       n <- n + 1L
